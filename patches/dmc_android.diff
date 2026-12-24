@@ -9130,7 +9130,7 @@ index 0cb64ee..f318ab5 100644
          std::filesystem::create_directories(dump_dir);
      }
 diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
-index 0f28b4c..55dbfd1 100644
+index 0f28b4c..995f327 100644
 --- a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
 +++ b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
 @@ -1,6 +1,8 @@
@@ -9157,6 +9157,30 @@ index 0f28b4c..55dbfd1 100644
          const auto started = std::chrono::steady_clock::now();
          auto result = device.createGraphicsPipelineUnique(used_cache, used_info);
          const auto ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+@@ -892,6 +902,23 @@ bool PipelineCache::CheckCacheProfile() {
+         // and every later session compiled every shader again (stutters on each new area).
+         // Start a fresh cache for this build and GPU instead.
+         LOG_WARNING(Render, "Pipeline cache isn't compatible with current system: rebuilding it");
++        // kr-cache-diff: name what changed, so a cache that is thrown away at every start shows why.
++        {
++            const u8* a = profile_data.data();
++            const u8* b = reinterpret_cast<const u8*>(&profile);
++            std::printf("Pipeline cache: saved profile %zu bytes, this one %zu; differing bytes:",
++                        profile_data.size(), sizeof(profile));
++            for (size_t i = 0; i < std::min(profile_data.size(), sizeof(profile)); ++i) {
++                if (a[i] != b[i]) {
++                    std::printf(" +%zu %02x->%02x", i, a[i], b[i]);
++                }
++            }
++            std::printf("\nPipeline cache: viewport %ux%u, shared %u, subgroup %u, sparse shift %u\n",
++                        profile.max_viewport_width, profile.max_viewport_height,
++                        profile.max_shared_memory_size, profile.subgroup_size,
++                        profile.sparse_page_shift);
++            std::fflush(stdout);
++        }
+         Storage::DataBase::Instance().Clear();
+         Storage::DataBase::Instance().FinishPreload();
+         profile_data.resize(sizeof(profile));
 diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_presenter.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_presenter.cpp
 index 678140f..bb63750 100644
 --- a/gpu/shadps4/video_core/renderer_vulkan/vk_presenter.cpp
@@ -14416,6 +14440,38 @@ index 0000000..6840234
 +    <Metadata Title="WARRIORS OROCHI 3 Ultimate" Name="Resolution Patch - 720p" Note="Draws the 3D scene at 1280x720 (scene proxies in the runtime, as for Dynasty Warriors 8) and scales it to the screen; the game keeps its 1920x1080 frame. This entry changes nothing in the game." Author="wo3u-android-reso" PatchVer="2.0" AppVer="01.02" AppElf="eboot.bin" isEnabled="false">
 +        <PatchList>
 +            <Line Type="bytes" Address="0x76a747" Value="80070000" Pattern="3a 00 48 8d 5d 88 c7 85 30 ff ff ff 80 07 00 00 c7 85 34 ff" At="0xc" />
++        </PatchList>
++    </Metadata>
++</Patch>
+diff --git a/patches/God_of_War_III_Remastered_CUSA00907.xml b/patches/God_of_War_III_Remastered_CUSA00907.xml
+new file mode 100644
+index 0000000..3527635
+--- /dev/null
++++ b/patches/God_of_War_III_Remastered_CUSA00907.xml
+@@ -0,0 +1,26 @@
++<?xml version='1.0' encoding='utf-8'?>
++<Patch>
++    <TitleID>
++        <ID>CUSA00907</ID>
++    </TitleID>
++    <Metadata Title="WARRIORS OROCHI 3 Ultimate" Name="Resolution Patch - 360p" Note="Draws the 3D scene at 640x360 (scene proxies in the runtime, as for Dynasty Warriors 8) and scales it to the screen; the game keeps its 1920x1080 frame. This entry changes nothing in the game." Author="wo3u-android-reso" PatchVer="2.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="false">
++        <PatchList>
++            <Line Type="bytes" Address="0x76d647" Value="80070000" Pattern="3b 00 48 8d 5d 88 c7 85 30 ff ff ff 80 07 00 00 c7 85 34 ff" At="0xc" />
++        </PatchList>
++    </Metadata>
++    <Metadata Title="WARRIORS OROCHI 3 Ultimate" Name="Resolution Patch - 480p" Note="Draws the 3D scene at 854x480 (scene proxies in the runtime, as for Dynasty Warriors 8) and scales it to the screen; the game keeps its 1920x1080 frame. This entry changes nothing in the game." Author="wo3u-android-reso" PatchVer="2.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="false">
++        <PatchList>
++            <Line Type="bytes" Address="0x76d647" Value="80070000" Pattern="3b 00 48 8d 5d 88 c7 85 30 ff ff ff 80 07 00 00 c7 85 34 ff" At="0xc" />
++        </PatchList>
++    </Metadata>
++    <Metadata Title="WARRIORS OROCHI 3 Ultimate" Name="Resolution Patch - 540p" Note="Draws the 3D scene at 960x540 (scene proxies in the runtime, as for Dynasty Warriors 8) and scales it to the screen; the game keeps its 1920x1080 frame. This entry changes nothing in the game." Author="wo3u-android-reso" PatchVer="2.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="false">
++        <PatchList>
++            <Line Type="bytes" Address="0x76d647" Value="80070000" Pattern="3b 00 48 8d 5d 88 c7 85 30 ff ff ff 80 07 00 00 c7 85 34 ff" At="0xc" />
++        </PatchList>
++    </Metadata>
++    <Metadata Title="WARRIORS OROCHI 3 Ultimate" Name="Resolution Patch - 720p" Note="Draws the 3D scene at 1280x720 (scene proxies in the runtime, as for Dynasty Warriors 8) and scales it to the screen; the game keeps its 1920x1080 frame. This entry changes nothing in the game." Author="wo3u-android-reso" PatchVer="2.0" AppVer="01.00" AppElf="eboot.bin" isEnabled="false">
++        <PatchList>
++            <Line Type="bytes" Address="0x76d647" Value="80070000" Pattern="3b 00 48 8d 5d 88 c7 85 30 ff ff ff 80 07 00 00 c7 85 34 ff" At="0xc" />
 +        </PatchList>
 +    </Metadata>
 +</Patch>
@@ -20508,7 +20564,7 @@ index 0000000..5b960f5
 +#endif
 +#endif
 diff --git a/src/probe.c b/src/probe.c
-index dd59d7c..f512dde 100644
+index dd59d7c..b38b334 100644
 --- a/src/probe.c
 +++ b/src/probe.c
 @@ -63,6 +63,10 @@ typedef struct { uint64_t target, kind, value, addend; } Reloc;
@@ -20639,7 +20695,7 @@ index dd59d7c..f512dde 100644
      _exit(128 + sig);
  }
  #endif
-@@ -530,6 +622,721 @@ static void install_stat_multipliers(const char *app0, Segment *segments, uint64
+@@ -530,6 +622,732 @@ static void install_stat_multipliers(const char *app0, Segment *segments, uint64
   * function pointers): the patch holds the address at the patches' base, rebased here. */
  #endif
  
@@ -21280,6 +21336,15 @@ index dd59d7c..f512dde 100644
 +static const unsigned char wo3u_hp_cave[48] = {0x80,0x3d,0x7a,0x97,0x23,0x00,0x00,0x0f,0x84,0x73,0xff,0xff,0xff,0x41,0xf6,0x87,0x38,0x01,0x00,0x00,0x03,0x0f,0x84,0x65,0xff,0xff,0xff,0xc5,0xf9,0x7e,0xd0,0x85,0xc0,0x0f,0x89,0x59,0xff,0xff,0xff,0xc5,0xe8,0x57,0xd2,0xe9,0x50,0xff,0xff,0xff};
 +static const unsigned char wo3u_ohk_hook[8] = {0xe9,0x9d,0x29,0xb3,0x00,0x90,0x90,0x90};
 +static const unsigned char wo3u_ohk_was[8] = {0xc5,0xea,0x58,0xc0,0xc5,0xe8,0x57,0xd2};
++/* wo3u-region (wo3u_region_patch.py): the same caves for the Asian edition (CUSA00907 01.00), at the end of its code
++ * segment (0xf6d780 / 0xf6d800), reading its flags (0x11a4f00), players (0x10510a8) and unit table (0xfd25c8). */
++static const unsigned char wo3u_ohk_cave_as[111] = {0x80,0x3d,0x79,0x77,0x23,0x00,0x00,0x74,0x59,0x48,0x85,0xdb,0x74,0x54,0xc5,0xf9,0x7e,0xd0,0xa9,0xff,0xff,0xff,0x7f,0x74,0x49,0x85,0xc0,0x79,0x45,0x41,0xf6,0x87,0x38,0x01,0x00,0x00,0x03,0x75,0x3b,0x48,0x8b,0x0d,0xfa,0x38,0x0e,0x00,0x48,0x85,0xc9,0x74,0x2f,0x8b,0x89,0xb8,0x05,0x00,0x00,0x81,0xf9,0xb3,0x00,0x00,0x00,0x77,0x21,0x6b,0xc9,0x1c,0x48,0x8b,0x05,0xfd,0x4d,0x06,0x00,0x48,0x85,0xc0,0x74,0x12,0x8b,0x84,0x08,0x64,0x71,0x0a,0x00,0x3b,0x43,0x04,0x74,0x06,0xc5,0xf8,0x57,0xc0,0xeb,0x04,0xc5,0xea,0x58,0xc0,0xc5,0xe8,0x57,0xd2,0xe9,0xf7,0xd5,0x4a,0xff};
++static const unsigned char wo3u_hp_cave_as[48] = {0x80,0x3d,0xfa,0x76,0x23,0x00,0x00,0x0f,0x84,0x73,0xff,0xff,0xff,0x41,0xf6,0x87,0x38,0x01,0x00,0x00,0x03,0x0f,0x84,0x65,0xff,0xff,0xff,0xc5,0xf9,0x7e,0xd0,0x85,0xc0,0x0f,0x89,0x59,0xff,0xff,0xff,0xc5,0xe8,0x57,0xd2,0xe9,0x50,0xff,0xff,0xff};
++static const unsigned char wo3u_ohk_hook_as[8] = {0xe9,0x1d,0x2a,0xb5,0x00,0x90,0x90,0x90};
++static int wo3u_region_asia(void) {
++    const char *t = getenv("WO3U_REGION_TITLE");
++    return t && !strcmp(t, "CUSA00907");
++}
 +static char wo3u_cheat_path[512];
 +static uint64_t wo3u_cheat_flags;
 +static void wo3u_cheat_apply(const char *spec) {
@@ -21322,8 +21387,10 @@ index dd59d7c..f512dde 100644
 +static void wo3u_cheats_install(Segment *segments, uint64_t ns) {
 +    const char *t = getenv("GOW3_GAME_TITLE"), *on = getenv("WO3U_CHEATS");
 +    if (!on || !on[0] || !strcmp(on, "0") || (t && *t && strcmp(t, "CUSA00661"))) return;
-+    const uint64_t hook = 0x41adde, cave = 0xf4d700, text_end = 0xf4d6c0, next_seg = 0xf50000;
-+    const uint64_t flags = 0x1186f00, data_last = 0x118624f;
++    const int asia = wo3u_region_asia(); /* wo3u-region: CUSA00907 */
++    const uint64_t hook = 0x41adde, cave = asia ? 0xf6d780 : 0xf4d700, text_end = asia ? 0xf6d738 : 0xf4d6c0,
++                   next_seg = asia ? 0xf70000 : 0xf50000;
++    const uint64_t flags = asia ? 0x11a4f00 : 0x1186f00, data_last = asia ? 0x11a4a2f : 0x118624f;
 +    if (!mapped(segments, ns, text_end - 1, 1) || !mapped(segments, ns, next_seg, 1) ||
 +        !mapped(segments, ns, hook, sizeof wo3u_ohk_was) || memcmp(image + hook, wo3u_ohk_was, sizeof wo3u_ohk_was)) {
 +        printf("Warriors Orochi 3 Ultimate: cheats not installed: not the 01.02 eboot\n");
@@ -21339,9 +21406,9 @@ index dd59d7c..f512dde 100644
 +    }
 +    for (uint32_t i = 0; i < 8; ++i)
 +        if (image[flags + i]) { printf("Warriors Orochi 3 Ultimate: cheats not installed: the flags' place is in use\n"); return; }
-+    memcpy(image + cave, wo3u_ohk_cave, sizeof wo3u_ohk_cave);
-+    memcpy(image + cave + 0x80, wo3u_hp_cave, sizeof wo3u_hp_cave);
-+    memcpy(image + hook, wo3u_ohk_hook, sizeof wo3u_ohk_hook);
++    memcpy(image + cave, asia ? wo3u_ohk_cave_as : wo3u_ohk_cave, sizeof wo3u_ohk_cave);
++    memcpy(image + cave + 0x80, asia ? wo3u_hp_cave_as : wo3u_hp_cave, sizeof wo3u_hp_cave);
++    memcpy(image + hook, asia ? wo3u_ohk_hook_as : wo3u_ohk_hook, sizeof wo3u_ohk_hook);
 +    wo3u_cheat_flags = flags;
 +    printf("Warriors Orochi 3 Ultimate: cheats installed (One Hit Kill, Infinite Health, Infinite Musou, Team Gauge)\n");
 +    wo3u_cheat_apply(on);
@@ -21361,7 +21428,7 @@ index dd59d7c..f512dde 100644
  static void apply_patches(const char *path, Segment *segments, uint64_t ns, const Reloc *relocs, uint64_t nr) {
      FILE *f=fopen(path,"rb");
      char magic[8];
-@@ -817,6 +1624,8 @@ int main(int argc, char **argv) {
+@@ -817,6 +1635,8 @@ int main(int argc, char **argv) {
          t[8] = 0x48; t[9] = 0xb8; memcpy(t + 10, &handler, 8);
          t[18] = 0xff; t[19] = 0xe0;
      }
@@ -21370,7 +21437,7 @@ index dd59d7c..f512dde 100644
      for (uint64_t i = 0; i < nr; ++i) {
          uintptr_t value = relocs[i].kind == 2 ? (uintptr_t)(data_traps + page_size * relocs[i].value + relocs[i].addend)
                          : relocs[i].kind == 1 ? (uintptr_t)(traps + 32 * relocs[i].value)
-@@ -853,7 +1662,198 @@ int main(int argc, char **argv) {
+@@ -853,7 +1673,198 @@ int main(int argc, char **argv) {
          fflush(NULL);
          _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
      }
@@ -21569,7 +21636,7 @@ index dd59d7c..f512dde 100644
  #if defined(GUEST_CPU_NATIVE)
      /* These hooks write x86-64 machine-code stubs straight into the image (0xe9 jumps), which is
       * only meaningful when the game's code runs on the host CPU. Under the JIT the image is
-@@ -893,6 +1893,10 @@ int main(int argc, char **argv) {
+@@ -893,6 +1904,10 @@ int main(int argc, char **argv) {
          runtime_set_procparam(image+procparam);
          /* Dependencies start in link order (libc first), as the PS4 dynamic linker does. */
          for (uint64_t m=0;m<module_count;++m) {
@@ -21580,7 +21647,7 @@ index dd59d7c..f512dde 100644
              printf("Starting linked module %" PRIu64 " at image offset 0x%" PRIx64 "; native bindings=%" PRIu64 "\n",m,modules[m].init,nb);
              const uint64_t init_args[3]={0,0,0};
              int result=(int)guest_cpu_call((uintptr_t)(image+modules[m].init),3,init_args);
-@@ -912,6 +1916,7 @@ int main(int argc, char **argv) {
+@@ -912,6 +1927,7 @@ int main(int argc, char **argv) {
      enum { MAIN_STACK=8*1024*1024 };
      unsigned char *stack=runtime_low_map(MAIN_STACK,PROT_READ|PROT_WRITE);
      if (!stack) fail("cannot allocate guest main stack");
@@ -23618,10 +23685,10 @@ index 0000000..1f2ffdd
 +}
 diff --git a/src/runtime_dw8.c b/src/runtime_dw8.c
 new file mode 100644
-index 0000000..ad0439d
+index 0000000..164cbe0
 --- /dev/null
 +++ b/src/runtime_dw8.c
-@@ -0,0 +1,1741 @@
+@@ -0,0 +1,1818 @@
 +/* dw8-android: Dynasty Warriors 8: Xtreme Legends Complete Edition (CUSA00365) imports.
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + * Generated by dw8_android_patch.py; edit the script, not this file.
@@ -24160,6 +24227,7 @@ index 0000000..ad0439d
 +#include <unistd.h>
 +#if defined(__ANDROID__) || defined(__linux__)
 +#include <sys/syscall.h>
++#include <sys/prctl.h> /* wo3u-evfstats: thread names */
 +long syscall(long number, ...);
 +#endif
 +#define EVF_ERR(n) ((int32_t)(UINT32_C(0x80020000) | (n)))
@@ -24173,8 +24241,77 @@ index 0000000..ad0439d
 +    pthread_mutex_t lock;
 +    pthread_cond_t cond;
 +    char name[32];
++    /* wo3u-evfstats: WO3U_EVF_STATS=1, time spent waiting on this flag, by whom, and who set it */
++    uint64_t st_wait_ns, st_waits, st_sets;
++    char st_waiter[16], st_setter[16];
 +} DwFlag;
 +static void dwf_dump_start(void);
++/* ---- wo3u-evfstats (2026-12-24): which event flag the game's threads wait on, for how long, and which thread
++ * sets it (the chain that holds a busy Warriors Orochi 3 frame at 30-50 ms while every thread waits). Every 5 s:
++ * the flags with the most waiting, as ms/s, waits/s, the waiting thread and the setting thread. */
++static int dwf_stats_on(void) {
++    static int on = -1;
++    if (on < 0) { const char *e = getenv("WO3U_EVF_STATS"); on = e && e[0] == '1'; }
++    return on;
++}
++static DwFlag *dwf_all[1024];
++static unsigned dwf_all_n;
++static void dwf_thread_name(char out[16]) {
++    out[0] = 0;
++#if defined(__ANDROID__) || defined(__linux__)
++    prctl(PR_GET_NAME, out, 0, 0, 0);
++#endif
++    out[15] = 0;
++}
++static uint64_t dwf_now_ns(void) {
++    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
++}
++static void *dwf_stats_main(void *arg) {
++    (void)arg;
++    for (;;) {
++        sleep(5);
++        DwFlag *top[10] = {0};
++        unsigned n = __atomic_load_n(&dwf_all_n, __ATOMIC_ACQUIRE);
++        if (n > sizeof(dwf_all) / sizeof(*dwf_all)) n = sizeof(dwf_all) / sizeof(*dwf_all);
++        for (unsigned i = 0; i < n; ++i) {
++            DwFlag *f = dwf_all[i];
++            if (!f || !f->st_waits) continue;
++            for (unsigned k = 0; k < 10; ++k)
++                if (!top[k] || f->st_wait_ns > top[k]->st_wait_ns) {
++                    for (unsigned m = 9; m > k; --m) top[m] = top[m - 1];
++                    top[k] = f; break;
++                }
++        }
++        if (top[0]) fprintf(stderr, "Event flags (5 s, most waited first, WO3U_EVF_STATS):\n");
++        for (unsigned k = 0; k < 10 && top[k]; ++k) {
++            DwFlag *f = top[k];
++            pthread_mutex_lock(&f->lock);
++            fprintf(stderr, "  '%s' %p: waited %.1f ms/s in %.0f waits/s (avg %.2f ms) by %s; set %.0f/s by %s\n",
++                    f->name, (void *)f, f->st_wait_ns / 5e6, f->st_waits / 5.0, f->st_wait_ns / 1e6 / (double)f->st_waits,
++                    f->st_waiter[0] ? f->st_waiter : "?", f->st_sets / 5.0, f->st_setter[0] ? f->st_setter : "?");
++            pthread_mutex_unlock(&f->lock);
++        }
++        for (unsigned i = 0; i < n; ++i) {
++            DwFlag *f = dwf_all[i];
++            if (!f) continue;
++            pthread_mutex_lock(&f->lock);
++            f->st_wait_ns = f->st_waits = f->st_sets = 0;
++            pthread_mutex_unlock(&f->lock);
++        }
++    }
++    return NULL;
++}
++static void dwf_stats_register(DwFlag *f) {
++    if (!dwf_stats_on()) return;
++    unsigned i = __atomic_fetch_add(&dwf_all_n, 1, __ATOMIC_ACQ_REL);
++    if (i < sizeof(dwf_all) / sizeof(*dwf_all)) __atomic_store_n(&dwf_all[i], f, __ATOMIC_RELEASE);
++    if (i == 0) {
++        pthread_t thread;
++        if (!pthread_create(&thread, NULL, dwf_stats_main, NULL)) pthread_detach(thread);
++        fprintf(stderr, "Runtime: event flag waits printed every 5 s (WO3U_EVF_STATS)\n");
++    }
++}
 +static DwFlag *dwf(void *handle) {
 +    DwFlag *f = handle;
 +    return f && f->magic == EF_MAGIC && !f->deleted ? f : NULL;
@@ -24189,6 +24326,7 @@ index 0000000..ad0439d
 +    if (name) snprintf(f->name, sizeof(f->name), "%s", name);
 +    *out = f;
 +    dwf_dump_start();
++    dwf_stats_register(f); /* wo3u-evfstats */
 +    if (ult_log()) printf("Runtime: event flag %p '%s' attr=0x%x initial=0x%llx\n", (void *)f, f->name, attr, (unsigned long long)init);
 +    return 0;
 +}
@@ -24206,6 +24344,7 @@ index 0000000..ad0439d
 +    if (!f) return EVF_ERR(3);
 +    pthread_mutex_lock(&f->lock);
 +    f->bits |= bits;
++    if (dwf_stats_on()) { ++f->st_sets; dwf_thread_name(f->st_setter); } /* wo3u-evfstats */
 +    pthread_cond_broadcast(&f->cond);
 +    pthread_mutex_unlock(&f->lock);
 +    return 0;
@@ -24320,6 +24459,7 @@ index 0000000..ad0439d
 +    int32_t r = 0;
 +    ++f->waiters;
 +    DwWaiter *registered = dwf_match(f, bits, mode) ? NULL : dwf_waiter_add(f, bits, mode, timeout_us);
++    const uint64_t st_start = dwf_stats_on() && !dwf_match(f, bits, mode) ? dwf_now_ns() : 0; /* wo3u-evfstats */
 +    while (!dwf_match(f, bits, mode)) {
 +        if (f->generation != generation) { r = f->deleted ? EVF_ERR(3) : EVF_ERR(85); break; }
 +        if (timeout_us) {
@@ -24329,6 +24469,7 @@ index 0000000..ad0439d
 +        } else pthread_cond_wait(&f->cond, &f->lock);
 +    }
 +    --f->waiters;
++    if (st_start) { f->st_wait_ns += dwf_now_ns() - st_start; ++f->st_waits; dwf_thread_name(f->st_waiter); }
 +    dwf_waiter_remove(registered);
 +    if (!r) dwf_consume(f, bits, mode, result);
 +    else if (result) *result = f->bits;
@@ -24367,7 +24508,7 @@ index 0000000..ad0439d
 +    static int on = -1;
 +    if (on < 0) {
 +        const char *title = getenv("GOW3_GAME_TITLE"), *port = getenv("WO3U_PORT");
-+        on = (title && !strcmp(title, "CUSA00661")) || (port && port[0] == '1');
++        on = (title && (!strcmp(title, "CUSA00661") || !strcmp(title, "CUSA00907"))) || (port && port[0] == '1'); /* wo3u-907: the Asian (Chinese) edition */
 +    }
 +    return on;
 +}
@@ -24388,7 +24529,10 @@ index 0000000..ad0439d
 +    }
 +    /* "Import data from WARRIORS OROCHI 3 for the PlayStation(R)3 system?" -> NO: that needs PSN, which this port never
 +     * contacts (YES led to the PSN sign-in notice and sceNpGetPlatformType). Every other question: YES / OK. */
-+    wo3u_next_button = (mode == 1 && kind == 1 && text && !strncmp(text, "Import data", 11)) ? 2 : 1;
++    /* wo3u-907: CUSA00907 (Chinese) asks to inherit (繼承) data from the PS3 version and from the Japanese one on PSN:
++     * every such question gets NO, except "是否確定要中斷…" ("stop the inheriting?"), which gets YES. */
++    wo3u_next_button = (mode == 1 && kind == 1 && text &&
++                        (!strncmp(text, "Import data", 11) || (strstr(text, "\xe7\xb9\xbc\xe6\x89\xbf") && !strstr(text, "\xe4\xb8\xad\xe6\x96\xb7")))) ? 2 : 1;
 +    static int logged;
 +    if (logged++ < 32)
 +        fprintf(stderr, "wo3u: sceMsgDialogOpen mode %d, %s %d, answer %s, text \"%.200s\"\n", mode,
@@ -25364,18 +25508,20 @@ index 0000000..ad0439d
 +    return (uintptr_t)hle_wrappers[i];
 +}
 diff --git a/src/runtime_file.c b/src/runtime_file.c
-index e4dd823..1c10698 100644
+index e4dd823..9b2be72 100644
 --- a/src/runtime_file.c
 +++ b/src/runtime_file.c
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,9 @@
   * Paths containing ".." components are rejected rather than normalized. */
  #define _GNU_SOURCE
  #include "runtime.h"
 +#include "pkgfs.h" /* bsr-android-pkgread: B4S-Android's .pkg reader (src/runtime_pkgfs.c) */
++#include <stddef.h>
++static int overlay_file(const char *guest,char *out,size_t size); /* kr-android-overlay */
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
-@@ -31,7 +32,7 @@ typedef struct stat HostStat;
+@@ -31,7 +34,7 @@ typedef struct stat HostStat;
  #endif
  #define ERR(n) ((int32_t)(UINT32_C(0x80020000)|(n)))
  #define MAX_FILES 1024
@@ -25384,7 +25530,7 @@ index e4dd823..1c10698 100644
  
  typedef struct { int64_t sec, nsec; } GuestTimespec;
  typedef struct {
-@@ -47,7 +48,9 @@ typedef struct {
+@@ -47,7 +50,9 @@ typedef struct {
  _Static_assert(sizeof(GuestStat)==120,"FreeBSD stat layout");
  
  typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Listing;
@@ -25395,7 +25541,7 @@ index e4dd823..1c10698 100644
  typedef struct { char guest[64]; char host[512]; } Mount;
  static File files[MAX_FILES];
  static Mount mounts[MAX_MOUNTS];
-@@ -77,6 +80,9 @@ void runtime_file_unmount(const char *guest) {
+@@ -77,6 +82,9 @@ void runtime_file_unmount(const char *guest) {
  }
  static char user_root[512]="user";
  const char *runtime_file_user_dir(void) { return user_root; }
@@ -25405,7 +25551,7 @@ index e4dd823..1c10698 100644
  void runtime_file_configure(const char *app0,const char *user) {
      char path[600];
      snprintf(user_root,sizeof(user_root),"%s",user);
-@@ -90,13 +96,73 @@ void runtime_file_configure(const char *app0,const char *user) {
+@@ -90,13 +98,73 @@ void runtime_file_configure(const char *app0,const char *user) {
          char guest[32]; snprintf(guest,sizeof(guest),"/%s",writable[i]);
          runtime_file_mount(guest,path);
      }
@@ -25418,7 +25564,7 @@ index e4dd823..1c10698 100644
 +        exit(1);
 +    }
 +    if (b4s_pkgfs_active()) printf("Runtime: /app0 read straight from the .pkg files (B4S-Android's pkgfs.c), host folder %s\n",app0);
- }
++}
 +#ifndef _WIN32
 +#include <strings.h>
 +/* wo3u-casefold: the package's names are matched without regard to case, as on the PS4 (and shadPS4): WARRIORS
@@ -25455,7 +25601,7 @@ index e4dd823..1c10698 100644
 +        p += n;
 +    }
 +    if (strlen(fixed) < size) memcpy(path, fixed, strlen(fixed) + 1);
-+}
+ }
 +#endif
  /* Resolve a guest path to a host path; returns 0 or a host errno. */
  static int translate(const char *guest,char *out,size_t size) {
@@ -25479,7 +25625,7 @@ index e4dd823..1c10698 100644
      for (const char *p=buffer;(p=strstr(p,".."));p+=2)
          if ((p==buffer || p[-1]=='/') && (p[2]==0 || p[2]=='/')) return EACCES;
      pthread_mutex_lock(&lock);
-@@ -106,10 +172,22 @@ static int translate(const char *guest,char *out,size_t size) {
+@@ -106,10 +174,26 @@ static int translate(const char *guest,char *out,size_t size) {
          if (!strncmp(buffer,mounts[i].guest,n) && (buffer[n]=='/' || !buffer[n]) && n>best) { best=n; m=&mounts[i]; }
      }
      int result=0;
@@ -25491,6 +25637,10 @@ index e4dd823..1c10698 100644
      if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
 +#ifndef _WIN32
 +    if (!result && app0 && access(out,F_OK)) casefold_path(out,size,host_len); /* wo3u-casefold */
++    if (!result && m && (app0 || !strcmp(m->guest,"/hostapp"))) { /* kr-android-overlay */
++        char ov[1024];
++        if (overlay_file(buffer,ov,sizeof(ov))) snprintf(out,size,"%s",ov);
++    }
 +#endif
 +    { /* dro-android-filelog: DRO_FILE_LOG=1 lists every guest path the game asks for, the first 400 */
 +        static int on=-1; static int logged;
@@ -25502,13 +25652,40 @@ index e4dd823..1c10698 100644
      return result;
  }
  static int host_flags(int flags) {
-@@ -189,6 +267,52 @@ static File *get(int fd) {
+@@ -189,6 +273,79 @@ static File *get(int fd) {
      if (fd<3 || fd>=MAX_FILES || !files[fd].used) return NULL;
      return &files[fd];
  }
++/* kr-android-overlay: GOW3_APP0_OVERLAY, a folder whose files replace the game's of the same path (mods). */
++static const char *overlay_dir(void) {
++    static int init; static char dir[768];
++    if (!__atomic_load_n(&init,__ATOMIC_ACQUIRE)) {
++        const char *e=getenv("GOW3_APP0_OVERLAY");
++        struct stat s;
++        if (e && *e && !stat(e,&s) && S_ISDIR(s.st_mode)) {
++            snprintf(dir,sizeof(dir),"%s",e);
++            printf("Runtime: /app0 overlay %s (GOW3_APP0_OVERLAY)\n",dir);
++        }
++        __atomic_store_n(&init,1,__ATOMIC_RELEASE);
++    }
++    return dir[0] ? dir : NULL;
++}
++static int overlay_file(const char *guest,char *out,size_t size) {
++    const char *d=overlay_dir();
++    if (!d || !guest || !*guest) return 0;
++    const char *rel=guest[0]!='/' ? guest : !strncmp(guest,"/app0/",6) ? guest+6 : !strncmp(guest,"/hostapp/",9) ? guest+9 : NULL;
++    if (!rel || !*rel) return 0;
++    char p[1024]; struct stat s;
++    if ((size_t)snprintf(p,sizeof(p),"%s/%s",d,rel)>=sizeof(p) || stat(p,&s) || !S_ISREG(s.st_mode)) return 0;
++    if (out) snprintf(out,size,"%s",p);
++    static int logged;
++    if (__atomic_add_fetch(&logged,1,__ATOMIC_RELAXED)<=32) printf("Runtime: overlay file %s\n",rel);
++    return 1;
++}
 +/* bsr-android-pkgread: the game read straight from its .pkg files (B4S-Android's runtime_file.c hooks, GPL-2.0-or-later). */
 +static const B4sPkgNode *pkg_node(const char *guest) {
 +    if (!b4s_pkgfs_active() || !guest || !*guest) return NULL;
++    if (overlay_file(guest,NULL,0)) return NULL; /* kr-android-overlay: the overlay's file, not the package's */
 +    return b4s_pkgfs_lookup_guest(guest);
 +}
 +static void pkg_stat(const B4sPkgNode *n,GuestStat *g) {
@@ -25555,7 +25732,7 @@ index e4dd823..1c10698 100644
  /* GOW3_AUDIO_TRACE=1: sound file opens and failed reads (missing game sounds). */
  static int audio_trace(void) { static int v=-1; if (v<0) { const char *e=getenv("GOW3_AUDIO_TRACE"); v=e && e[0]=='1'; } return v; }
  /* Game mounts (including linked mod overlays) are read-only. Saves use other mounts. */
-@@ -204,6 +328,23 @@ static int64_t do_open(const char *guest,int flags,int mode) {
+@@ -204,6 +361,23 @@ static int64_t do_open(const char *guest,int flags,int mode) {
      char path[1024];
      int e=translate(guest,path,sizeof(path));
      if (e) return -e;
@@ -25579,7 +25756,7 @@ index e4dd823..1c10698 100644
  #ifdef _WIN32
      /* Windows cannot open a directory as a CRT descriptor: directories are listings only. */
      (void)mode;
-@@ -294,7 +435,9 @@ static void touch_for_write(void *buffer,uint64_t size) {
+@@ -294,7 +468,9 @@ static void touch_for_write(void *buffer,uint64_t size) {
          *b=*b;
      }
  }
@@ -25589,7 +25766,7 @@ index e4dd823..1c10698 100644
      int h=host_fd(fd);
      if (h<0) return -EBADF;
      touch_for_write(buffer,size);
-@@ -304,6 +447,7 @@ static int64_t do_read(int fd,void *buffer,uint64_t size) {
+@@ -304,6 +480,7 @@ static int64_t do_read(int fd,void *buffer,uint64_t size) {
      return n;
  }
  static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
@@ -25597,7 +25774,7 @@ index e4dd823..1c10698 100644
      int h=host_fd(fd);
      if (h<0) return -EBADF;
      touch_for_write(buffer,size);
-@@ -335,10 +479,17 @@ static int64_t do_lseek(int fd,int64_t offset,int whence) {
+@@ -335,10 +512,17 @@ static int64_t do_lseek(int fd,int64_t offset,int whence) {
          if (whence==0 && offset>=0) { f->position=(size_t)offset; return offset; }
          return -EINVAL;
      }
@@ -25615,7 +25792,7 @@ index e4dd823..1c10698 100644
      int h=host_fd(fd);
      HostStat s;
  #ifdef _WIN32
-@@ -360,6 +511,7 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
+@@ -360,6 +544,7 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
      char path[1024]; HostStat s;
      int e=translate(guest,path,sizeof(path));
      if (e) return -e;
@@ -25623,7 +25800,7 @@ index e4dd823..1c10698 100644
      if (!out) return -EFAULT;
      if (host_stat(path,&s)) return -errno;
      convert_stat(&s,out); return 0;
-@@ -443,6 +595,7 @@ static int64_t do_access(const char *guest,int mode) {
+@@ -443,6 +628,7 @@ static int64_t do_access(const char *guest,int mode) {
      char path[1024];
      int e=translate(guest,path,sizeof(path));
      if (e) return -e;
@@ -25631,7 +25808,7 @@ index e4dd823..1c10698 100644
  #ifdef _WIN32
      return access(path,mode&6) ? -errno : 0; /* X_OK is invalid for the CRT */
  #else
-@@ -512,8 +665,89 @@ int64_t runtime_file_lseek(int fd,int64_t o,int w) { return do_lseek(fd,o,w); }
+@@ -512,8 +698,89 @@ int64_t runtime_file_lseek(int fd,int64_t o,int w) { return do_lseek(fd,o,w); }
  int64_t runtime_file_stat(const char *p,void *s) { return do_stat(p,s); }
  int64_t runtime_file_fstat(int fd,void *s) { return do_fstat(fd,s); }
  int64_t runtime_file_getdents(int fd,char *b,uint64_t n,int64_t *base) { return do_getdents(fd,b,n,base); }
@@ -25807,10 +25984,10 @@ index ee69383..55133b5 100644
  }
 diff --git a/src/runtime_kr.c b/src/runtime_kr.c
 new file mode 100644
-index 0000000..c8c6c34
+index 0000000..553a914
 --- /dev/null
 +++ b/src/runtime_kr.c
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,436 @@
 +/* kr-android: Kamen Rider Battride War Genesis (CUSA02716) imports.
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + * Generated by kr_android_patch.py; edit the script, not this file.
@@ -26067,8 +26244,181 @@ index 0000000..c8c6c34
 +    snprintf(m, sizeof m, "widescreen: camera aspect %.4f (screen %.0fx%.0f, KR_WIDE)", (double)a, w, h); kr_log(m);
 +}
 +
++/* kr-cheats (2026-12-24): One Hit Kill, Infinite Health and Infinite Special for Kamen Rider Battride War Genesis 01.02,
++ * single player, offline; found on the desktop build with gdb from the user's own dump (kr_hp.gdb, kr_hpw.gdb, kr_dmg.gdb):
++ *   - a character's life record at chr+0x440: +8 HP, +0xc max HP, +0x20 special gauge, +0x24 its max;
++ *   - the rider you play: *(*(*(0xc50048)+0x48)+0x60) (kr-cheats5, found by the cave's own log: +0x68, which the life item
++ *     also fills, is another character, the one picked first in the earlier tests);
++ *   - 0x5158d0 takes HP from a character (rbx) by xmm0; its caller 0x5134c0 (return 0x513d95) keeps the attacker at rbp-0x50.
++ * A jump at 0x5158ee goes to a cave in the zero tail of the code segment (0xa58240) that reads flag bytes in the last page
++ * of the data segment (0xc50f00 One Hit Kill, +1 Infinite Health): your rider hit with Infinite Health on loses nothing;
++ * a character hit by your rider with One Hit Kill on loses all its HP. Allies hitting enemies, and enemies hitting allies,
++ * stay as the game has them. A thread fills player 1's HP / special gauge (Infinite Health / Infinite Special) every
++ * 100 ms and reads KR_CHEATS_FILE (gow3data/cheats.state: onehit, health, special = 0|1) every 300 ms, so the launcher's
++ * Cheat tab and the in-game menu change them live. The function 0x5158d0 stays out of the recomp module (kr_make_recomp.sh). */
++#include <pthread.h>
++#include <time.h> /* nanosleep: usleep is hidden in strict C */
++static const unsigned char kr_ohk_cave[126] = {0x48,0x8b,0x83,0x40,0x04,0x00,0x00,0x51,0x52,0xff,0x05,0xc1,0x8c,0x1f,0x00,0x48,0x8b,0x15,0xf2,0x7d,0x1f,0x00,0x48,0x85,0xd2,0x74,0x5c,0x48,0x8b,0x52,0x48,0x48,0x85,0xd2,0x74,0x53,0x48,0x8b,0x52,0x60,0x48,0x85,0xd2,0x74,0x4a,0x48,0x89,0x15,0x94,0x8c,0x1f,0x00,0x48,0x39,0xd3,0x74,0x31,0x80,0x3d,0x80,0x8c,0x1f,0x00,0x00,0x74,0x35,0x48,0x8d,0x0d,0x0c,0xbb,0xab,0xff,0x48,0x39,0x4d,0x08,0x75,0x28,0x48,0x8b,0x4d,0x00,0x48,0x39,0x51,0xb0,0x75,0x1e,0xc5,0xf0,0x57,0xc9,0xc5,0xf8,0x2e,0xc1,0x76,0x14,0xc5,0xfa,0x10,0x40,0x08,0xeb,0x0d,0x80,0x3d,0x50,0x8c,0x1f,0x00,0x00,0x74,0x04,0xc5,0xf8,0x57,0xc0,0x5a,0x59,0xe9,0x37,0xd6,0xab,0xff};
++static const unsigned char kr_ohk_hook[7] = {0xe9,0x4d,0x29,0x54,0x00,0x90,0x90};
++static const unsigned char kr_ohk_was[7] = {0x48, 0x8b, 0x83, 0x40, 0x04, 0x00, 0x00};
++#define KR_CHEAT_FLAGS 0xc50f00u
++static unsigned char *kr_cheat_img;
++static char kr_cheat_file[512];
++static int kr_cheat_state[3]; /* onehit, health, special: written into the flag bytes at every tick */
++static void kr_cheat_apply(const char *spec) {
++    static const char *const names[3] = {"onehit", "health", "special"};
++    static int last[3] = {-1, -1, -1};
++    for (int k = 0; k < 3; ++k) {
++        const size_t len = strlen(names[k]);
++        const char *p = spec;
++        int v = 0;
++        while ((p = strstr(p, names[k])) != NULL) {
++            const char *q = p + len;
++            if ((p == spec || strchr(",; \n\r\t", p[-1])) && *q == '=') { v = atoi(q + 1); break; }
++            p = q;
++        }
++        v = v == 1;
++        kr_cheat_state[k] = v;
++        if (v == last[k]) continue;
++        fprintf(stderr, "Kamen Rider: cheat %s %s\n", names[k], v ? "on" : "off");
++        last[k] = v;
++    }
++}
++/* kr-cheats6: only pointers into the game's direct memory (0x10_0000_0000..0x11_0000_0000) are followed; the cave's last
++ * player (0xc50f08) is no longer used: after a stage it pointed into freed memory and its +0x440 sent this thread to a
++ * wild address (Pixel 7 Pro, game stopped 139 right after the stage ended). */
++static int kr_game_ptr(uintptr_t p) { return p >= 0x1000000000ull && p < 0x1100000000ull && !(p & 7); }
++static unsigned char *kr_player1(void) {
++    uintptr_t g, x, p;
++    memcpy(&g, kr_cheat_img + 0xc50048, sizeof g);
++    if (!kr_game_ptr(g)) return NULL;
++    memcpy(&x, (void *)(g + 0x48), sizeof x);
++    if (!kr_game_ptr(x)) return NULL;
++    memcpy(&p, (void *)(x + 0x60), sizeof p); /* kr-cheats5: the rider you play */
++    return kr_game_ptr(p) ? (unsigned char *)p : NULL;
++}
++/* kr-cheats2: the image is laid out (segments copied, bss cleared, relocations applied) after the imports are resolved,
++ * so the first form (written at resolve time) was wiped (the flags in the cleared bss, the cave in the code's zero tail):
++ * the thread waits until the image is relocated (or the game's pointer at 0xc50048 is set), then writes the jump and
++ * the cave once, and the flag bytes at every tick. */
++static int kr_cheat_install(void) {
++    unsigned char *img = kr_cheat_img;
++    if (memcmp(img + 0x5158ee, kr_ohk_was, sizeof kr_ohk_was)) { kr_log("cheats not installed: not the 01.02 eboot"); return 0; }
++    for (size_t i = 0; i < sizeof kr_ohk_cave; ++i)
++        if (img[0xa58240 + i]) { kr_log("cheats not installed: the cave is in use"); return 0; }
++    const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
++    const uintptr_t c0 = (uintptr_t)(img + 0xa58240) & ~(page - 1), h0 = (uintptr_t)(img + 0x5158ee) & ~(page - 1);
++    if (mprotect((void *)c0, (uintptr_t)(img + 0xa58240 + sizeof kr_ohk_cave) - c0, PROT_READ | PROT_WRITE | PROT_EXEC) ||
++        mprotect((void *)h0, (uintptr_t)(img + 0x5158ee + sizeof kr_ohk_hook) - h0, PROT_READ | PROT_WRITE | PROT_EXEC)) {
++        kr_log("cheats not installed: the eboot could not be written"); return 0;
++    }
++    memcpy(img + 0xa58240, kr_ohk_cave, sizeof kr_ohk_cave);
++    memcpy(img + 0x5158ee, kr_ohk_hook, sizeof kr_ohk_hook);
++    kr_log("cheats installed (One Hit Kill, Infinite Health, Infinite Special)");
++    if (kr_cheat_file[0]) {
++        char marker[sizeof kr_cheat_file + 4];
++        snprintf(marker, sizeof marker, "%s.on", kr_cheat_file); /* the in-game menu and the badge: the cheats are in this run */
++        FILE *m = fopen(marker, "w");
++        if (m) fclose(m);
++    }
++    return 1;
++}
++static void *kr_cheat_watch(void *unused) {
++    (void)unused;
++    const struct timespec soon = {0, 50 * 1000 * 1000}, pause = {0, 100 * 1000 * 1000}, settle = {5, 0};
++    /* kr-cheats3: right after the imports are resolved the probe lays the image out and closes it entirely (no access)
++     * before it opens its segments again; touching it then faulted and ended this thread. Nothing is read for 5 s, then
++     * only through a pipe (an unreadable page gives EFAULT there, not a fault) until the game's data can be read. */
++    nanosleep(&settle, NULL);
++    int fds[2];
++    if (pipe(fds)) return NULL;
++    for (int i = 0; i < 12000; ++i) { /* up to 10 minutes */
++        uintptr_t g;
++        if (write(fds[1], kr_cheat_img + 0xc50048, sizeof g) == (ssize_t)sizeof g &&
++            read(fds[0], &g, sizeof g) == (ssize_t)sizeof g && write(fds[1], kr_cheat_img + 0x5158ee, 8) == 8 &&
++            read(fds[0], &g, sizeof g) == (ssize_t)sizeof g)
++            break;
++        nanosleep(&soon, NULL);
++    }
++    close(fds[0]);
++    close(fds[1]);
++    if (!kr_cheat_install()) return NULL;
++    char buf[256], seen[256] = "";
++    unsigned tick = 0;
++    for (;;) {
++        ++tick;
++        if (kr_cheat_file[0] && tick % 3 == 0) {
++            FILE *in = fopen(kr_cheat_file, "r");
++            size_t n = 0;
++            if (in) { n = fread(buf, 1, sizeof buf - 1, in); fclose(in); }
++            buf[n] = 0;
++            if (strcmp(buf, seen)) { kr_cheat_apply(buf); strcpy(seen, buf); }
++        }
++        unsigned char *flags = kr_cheat_img + KR_CHEAT_FLAGS;
++        for (int k = 0; k < 3; ++k) flags[k] = (unsigned char)kr_cheat_state[k];
++        if (tick % 5 == 1) { /* kr-cheats-diag: the chain to player 1, logged whenever it changes */
++            uintptr_t g = 0, x = 0, pp = 0, lf = 0;
++            memcpy(&g, kr_cheat_img + 0xc50048, sizeof g);
++            if (kr_game_ptr(g)) memcpy(&x, (void *)(g + 0x48), sizeof x);
++            if (kr_game_ptr(x)) memcpy(&pp, (void *)(x + 0x60), sizeof pp);
++            if (kr_game_ptr(pp)) memcpy(&lf, (void *)(pp + 0x440), sizeof lf);
++            static uintptr_t seen_chain[4];
++            uintptr_t slot = 0;
++            memcpy(&slot, kr_cheat_img + KR_CHEAT_FLAGS + 8, sizeof slot);
++            static uintptr_t seen_slot;
++            uint32_t hits_now = 0;
++            memcpy(&hits_now, kr_cheat_img + KR_CHEAT_FLAGS + 0x10, sizeof hits_now);
++            static uint32_t seen_hits;
++            if (g != seen_chain[0] || x != seen_chain[1] || pp != seen_chain[2] || lf != seen_chain[3] || slot != seen_slot ||
++                (hits_now != seen_hits && tick % 50 == 1)) {
++                seen_hits = hits_now;
++                seen_chain[0] = g; seen_chain[1] = x; seen_chain[2] = pp; seen_chain[3] = lf; seen_slot = slot;
++                uintptr_t seen_player = 0;
++                memcpy(&seen_player, kr_cheat_img + KR_CHEAT_FLAGS + 8, sizeof seen_player);
++                uint32_t hits = 0;
++                memcpy(&hits, kr_cheat_img + KR_CHEAT_FLAGS + 0x10, sizeof hits);
++                fprintf(stderr, "Kamen Rider: cheats: image %p, *0xc50048 %#lx, +0x48 %#lx, +0x60 %#lx, life %#lx, seen player %#lx, hits %u, flags %d%d%d, hook %02x\n",
++                        (void *)kr_cheat_img, (unsigned long)g, (unsigned long)x, (unsigned long)pp, (unsigned long)lf,
++                        (unsigned long)seen_player, hits, flags[0], flags[1], flags[2], kr_cheat_img[0x5158ee]);
++            }
++        }
++        if (kr_cheat_state[1] || kr_cheat_state[2]) {
++            unsigned char *p = kr_player1();
++            uintptr_t life = 0;
++            if (p) memcpy(&life, p + 0x440, sizeof life);
++            if (kr_game_ptr(life)) {
++                float *f = (float *)life;
++                static unsigned char *said;
++                if (p != said) { /* each new player 1 (a new stage) once in the log */
++                    said = p;
++                    fprintf(stderr, "Kamen Rider: cheats: player 1 at %p, HP %.0f/%.0f, special %.0f/%.0f\n", (void *)p, f[2], f[3], f[8], f[9]);
++                }
++                if (kr_cheat_state[1] && f[3] > 0.0f && f[3] < 1e7f && f[2] < f[3]) f[2] = f[3];  /* HP = max */
++                if (kr_cheat_state[2] && f[9] > 0.0f && f[9] < 1e7f && f[8] < f[9]) f[8] = f[9];  /* special = max */
++            }
++        }
++        nanosleep(&pause, NULL);
++    }
++    return NULL;
++}
++static void kr_cheats_early(void) {
++    static int done;
++    if (done) return;
++    done = 1;
++    const char *on = getenv("KR_CHEATS");
++    unsigned char *img = runtime_probe_image();
++    if (!on || !on[0] || !strcmp(on, "0") || !img) return;
++    kr_cheat_img = img;
++    kr_cheat_apply(on);
++    const char *file = getenv("KR_CHEATS_FILE");
++    if (file && *file && strlen(file) + 4 < sizeof kr_cheat_file) strcpy(kr_cheat_file, file);
++    pthread_t th;
++    if (!pthread_create(&th, NULL, kr_cheat_watch, NULL)) pthread_detach(th);
++}
++
 +uintptr_t runtime_kr_resolve(const char *name) {
 +    kr60_early(); /* kr-android-60fps: before the game runs */
++    kr_cheats_early(); /* kr-cheats */
 +    kr_wide_early(); /* kr-android-wide */
 +    for (size_t i = 0; i < sizeof(table) / sizeof(*table); ++i)
 +        if (!strcmp(name, table[i].key)) return (uintptr_t)table[i].fn;
@@ -32344,10 +32694,17 @@ index 38ea7e6..a3a1d6e 100644
      -o "$out/bin/gow3-probe"
  "${cc[@]}" -std=c11 -O2 -Wall -Wextra -Werror tools/android/build/kgsl_chip_id.c -pie \
 diff --git a/tools/android/device/run-bionic.sh b/tools/android/device/run-bionic.sh
-index 17bc475..d7bc975 100755
+index 17bc475..db22d6a 100755
 --- a/tools/android/device/run-bionic.sh
 +++ b/tools/android/device/run-bionic.sh
-@@ -57,13 +57,325 @@ if [ -f "$launch_env" ]; then
+@@ -51,19 +51,342 @@ if [ -f "$launch_env" ]; then
+     for key in GOW3_DMEM_MB GOW3_VBLANK_HZ GOW3_ENGINE_FPS GOW3_EBOOT_SHA256 \
+                GOW3_GAME_TITLE GOW3_PATCH_STATUS GOW3_PATCHES \
+                GOW3_DEFERRED_READBACK GOW3_STALE_READBACK GOW3_ASYNC_SHADERS \
+-               GOW3_READBACK_LINEAR; do
++               GOW3_READBACK_LINEAR GOW3_APP0_OVERLAY; do # kr-android-overlay: + the mods folder
+         value=$(derived "$key")
+         [ -n "$value" ] && export "$key=$value"
      done
      echo "Derived patches: ${GOW3_PATCH_STATUS:-unknown}; ${GOW3_PATCHES:-none}; DMEM ${GOW3_DMEM_MB:-?}MiB, vblank ${GOW3_VBLANK_HZ:-?}Hz"
  fi
@@ -32617,6 +32974,17 @@ index 17bc475..d7bc975 100755
 +        echo "Resident Evil Origins: Mali: barrier after every render pass ($GOW3_PASS_BARRIER), draw pipe $GOW3_DRAW_PIPE"
 +    fi
 +fi
++# wo3u-region (2026-12-24): WARRIORS OROCHI 3 Ultimate, the Asian edition (CUSA00907 01.00, Chinese): the same game as
++# CUSA00661, so every WO3U block below runs for it (GOW3_GAME_TITLE is CUSA00661 from here on; the saves stay under
++# CUSA00907, from its param.sfo). WO3U_REGION_TITLE picks its eboot's addresses in the runtime (wo3u_region_patch.py);
++# its recomp module is bsr_recomp907.so (made from its own eboot), without it FEX runs the game. No 1.02 needed.
++if [ "${GOW3_GAME_TITLE:-}" = CUSA00907 ]; then
++    export WO3U_REGION_TITLE=CUSA00907 GOW3_GAME_TITLE=CUSA00661 WO3U_ANY_VERSION=1
++    if [ -z "${DW8_RECOMP:-}" ]; then
++        if [ -f "$files/quina_b4s/bsr_recomp907.so" ]; then DW8_RECOMP=$files/quina_b4s/bsr_recomp907.so; else DW8_RECOMP=0; fi
++    fi
++    echo "Warriors Orochi 3 Ultimate: Asian edition (CUSA00907), recomp module: $DW8_RECOMP"
++fi
 +# ---- dw8-android: Dynasty Warriors 8: Xtreme Legends Complete Edition (CUSA00365) ----
 +# The desktop settings (dw8_android_run.sh): the safe GPU settings, DW8XL PC Port's NGS2 (custom
 +# module 0x12 skipped), stream voices that keep playing while refilled, the ATRAC9 decoder,
@@ -32673,7 +33041,7 @@ index 17bc475..d7bc975 100755
  export GOW3_IME_FILE="$base/ime.request"
  # 存档/读档/删除列表的请求文件(design: launcher 以原生对话框接管呈现,不再由 overlay 自绘)。
  export GOW3_SAVE_DIALOG_FILE="$base/save-dialog.request"
-@@ -82,7 +394,7 @@ export GOW3_FULLSCREEN=1 GOW3_UPSCALER=$upscaler
+@@ -82,7 +405,7 @@ export GOW3_FULLSCREEN=1 GOW3_UPSCALER=$upscaler
  # SettingsDialog.SCENE_SIZES 同源；unknown/native → 游戏原生 1920x1080。
  render_res=1920x1080
  case $(setting render_resolution) in
@@ -32682,7 +33050,7 @@ index 17bc475..d7bc975 100755
      900p) render_res=1600x900 ;; 1080p) render_res=1920x1080 ;; 1440p) render_res=2560x1440 ;;
      1800p) render_res=3200x1800 ;; 4K) render_res=3840x2160 ;;
  esac
-@@ -111,15 +423,569 @@ export GOW3_OUTPUT_RES=$screen GOW3_LIVE_RES=0
+@@ -111,15 +434,575 @@ export GOW3_OUTPUT_RES=$screen GOW3_LIVE_RES=0
  # scaled_session 标记 + camera 常量就绪前的场景尺寸回退（真实值见上方 render_res 映射）。
  # 桌面 live 路径在 Android 不可达（本脚本恒导出 GOW3_RENDER_RES）。
  export GOW3_RENDER_RES=$render_res
@@ -32959,7 +33327,7 @@ index 17bc475..d7bc975 100755
 +        export BSR_ASYNC_HYBRID=${BSR_ASYNC_HYBRID:-1}
 +        echo "Warriors Orochi 3 Ultimate: hybrid async shaders (DW8_ASYNC=$DW8_ASYNC, BSR_ASYNC_HYBRID=$BSR_ASYNC_HYBRID; as Basara)"
 +        export GOW3_FLIP_SINCE_LAST=${GOW3_FLIP_SINCE_LAST:-1} # wo3u-android-flipslot: late frames at 50 ms, not 66.7
-+        export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-50} # wo3u-android-perf2: polling threads sleep 50 us after 32 yields
++        export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-0} # wo3u-android-yield0: no yield sleep (WOF5-7: 28-35 -> 36-57 FPS)
 +        [ -n "${DW8_DRAW_PIPE:-}" ] || DW8_DRAW_PIPE=1; export GOW3_DRAW_PIPE=$DW8_DRAW_PIPE # wo3u-android-perf2: draw pipeline on Adreno too
 +        wo3u_fx=${DW8_EFFECTS:-$(setting dw8_effects)} # wo3u-android-effects: full | light | off
 +        if [ -e /dev/mali0 ]; then # wo3u-android-effects2: Mali: light effects, merged passes
@@ -32996,7 +33364,7 @@ index 17bc475..d7bc975 100755
 +    export GOW3_BUFFER_BLOCK_KB=${GOW3_BUFFER_BLOCK_KB:-64}
 +    dw8_shadows=${DW8_SHADOWS:-$(setting dw8_shadows)} # dw8-android-shadows2 dw8-android-shadows5 dw8-android-shadows6: the Patch tab row (gow3.ini dw8_shadows); DW8_SHADOWS wins
 +    if [ -z "$dw8_shadows" ]; then # dw8-android-shadows3: the launcher patch page
-+        dw8_patches=$(sed -n "s/^patches_${GOW3_GAME_TITLE}_[0-9_]*=//p" "$GOW3_CONFIG" 2>/dev/null | tail -n 1) # dw8-android-shadows5
++        dw8_patches=$(sed -n "s/^patches_${WO3U_REGION_TITLE:-$GOW3_GAME_TITLE}_[0-9_]*=//p" "$GOW3_CONFIG" 2>/dev/null | tail -n 1) # dw8-android-shadows5
 +        case ";$dw8_patches;" in
 +            *";Shadows - Off;"*) dw8_shadows=off ;;
 +            *";Shadows - Low;"*) dw8_shadows=low ;;
@@ -33010,7 +33378,7 @@ index 17bc475..d7bc975 100755
 +    esac
 +    echo "Dynasty Warriors 8 XL: shadows ${dw8_shadows:-high} (sun $([ "${GOW3_DMC_NO_SHADOWS:-0}" = 1 ] && echo off || echo on), point lights ${GOW3_SHADOW_LIGHTS:-all}; dw8.env DW8_SHADOWS=off|low|medium|high)"
 +    if [ "${GOW3_GAME_TITLE:-}" = CUSA00661 ]; then # wo3u-android-widevp wo3u-android-widevp2: the launcher's Widescreen entry
-+        case ";$(sed -n "s/^patches_${GOW3_GAME_TITLE}_[0-9_]*=//p" "$GOW3_CONFIG" 2>/dev/null | tail -n 1);" in
++        case ";$(sed -n "s/^patches_${WO3U_REGION_TITLE:-$GOW3_GAME_TITLE}_[0-9_]*=//p" "$GOW3_CONFIG" 2>/dev/null | tail -n 1);" in
 +            *";Widescreen 21:9 (2560x1080);"*) export WO3U_WIDE_VP=${WO3U_WIDE_VP:-2560} WO3U_PROXY=0
 +                export GOW3_SCREEN_W=2560 GOW3_SCREEN_H=1080 GOW3_WINDOW_SIZE=2560x1080 GOW3_OUTPUT_RES=2560x1080
 +                unset DMC4_FIT_SIZE GOW3_SCENE_RES
@@ -33067,6 +33435,12 @@ index 17bc475..d7bc975 100755
 +    export GOW3_AUDIO_PORT_GAIN=${GOW3_AUDIO_PORT_GAIN:-1=2.0} GOW3_LFE_GAIN=${GOW3_LFE_GAIN:-0.7}
 +    export KR_AV_HOLD=${KR_AV_HOLD:-3}
 +    export GOW3_DEGAMMA_8BIT=${GOW3_DEGAMMA_8BIT:-1} # dw8: FORCE_DEGAMMA on 8-bit formats only
++    # kr-cheats (2026-12-24): One Hit Kill, Infinite Health, Infinite Special (runtime kr_cheats_early; the launcher's Cheat
++    # tab writes gow3data/cheats.state, read live). dmc.ini kr_cheats=0 leaves them out.
++    rm -f "$data_root/cheats.state.on"
++    if [ "$(setting kr_cheats)" != 0 ] && [ -z "${KR_CHEATS:-}" ]; then
++        export KR_CHEATS=1 KR_CHEATS_FILE="$data_root/cheats.state"
++    fi
 +    export GOW3_MAX_COMPUTE_SHADER_KB=${GOW3_MAX_COMPUTE_SHADER_KB:-256} # dw8-android-bigcs2
 +    kr_mod=${KR_RECOMP:-$files/quina_b4s/bsr_recomp.so} # kr-android-recomp: the personal APK's module (kr_make_recomp.sh)
 +    if [ "$kr_mod" != 0 ] && [ -f "$kr_mod" ]; then
@@ -33252,7 +33626,7 @@ index 17bc475..d7bc975 100755
  
  # ---- 帧生成（change add-native-frame-generation）：gow3_lsfg 引擎（libbloodframe.so）----
  # gow3.ini 的 framegen_* 键在启动期种子到 gow3data/framegen.state（游戏内 250ms watcher
-@@ -180,6 +1046,28 @@ if [ -n "$gpu_driver" ]; then
+@@ -180,6 +1063,28 @@ if [ -n "$gpu_driver" ]; then
      esac
  fi
  [ -n "${GOW3_VULKAN_DRIVER:-}" ] || echo 'GPU driver: system (stock)'
@@ -33281,7 +33655,7 @@ index 17bc475..d7bc975 100755
  
  # ---- 声音和画面 ----
  # mixer 把 s16 立体声 48 kHz 写进 app 播放的 FIFO（AudioBridge.java），只在 app 建了它时：
-@@ -219,10 +1107,13 @@ if [ "${1:-game}" = game ]; then
+@@ -219,10 +1124,15 @@ if [ "${1:-game}" = game ]; then
      # 目录或游戏版本后旧产物仍会被原样加载（app0 却指向另一个版本），所以比对摘要不符即拒绝启动，
      # 而不是把 A 的映像配 B 的 app0 用。
      if [ -n "${GOW3_EBOOT_SHA256:-}" ]; then
@@ -33289,6 +33663,8 @@ index 17bc475..d7bc975 100755
 +        eboot_file=$game_dir/eboot.bin
 +        # reo-android: the launcher prepared the chosen game's executable, not the collection's menu.
 +        [ "${GOW3_GAME_TITLE:-}" = CUSA02882 ] && eboot_file=$game_dir/BH${REO_GAME:-1}HD/bh${REO_GAME:-1}hd.elf
++        # kr-android-overlay: the boot image was prepared from the mods' eboot.bin
++        [ -n "${GOW3_APP0_OVERLAY:-}" ] && [ -f "$GOW3_APP0_OVERLAY/eboot.bin" ] && eboot_file=$GOW3_APP0_OVERLAY/eboot.bin
 +        actual=$(sha256sum "$eboot_file" 2>/dev/null | cut -d' ' -f1)
          if [ "$actual" != "$GOW3_EBOOT_SHA256" ]; then
              echo "The derived runtime is for a different game build ($GOW3_EBOOT_SHA256) but" >&2
@@ -33297,7 +33673,7 @@ index 17bc475..d7bc975 100755
              echo "Re-run launch_env.py for this game before starting." >&2
              exit 2
          fi
-@@ -240,7 +1131,16 @@ case ${1:-game} in
+@@ -240,7 +1150,16 @@ case ${1:-game} in
      game)
          set -- "$bionic/bin/gow3-probe"
          # GOW3_THOR_CPUS：游戏可用的 CPU（taskset -c list），例如 3-7 只大核。

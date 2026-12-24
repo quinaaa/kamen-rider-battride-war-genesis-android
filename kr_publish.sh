@@ -8,7 +8,7 @@
 # Needs git and GitHub's own CLI (gh), signed in by you.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-mode=${1:-} version=${2:-0.1.0}
+mode=${1:-} version=${2:-0.1.1}
 case $mode in cek|kirim) ;; *) echo "Pakai: bash kr_publish.sh cek   lalu   bash kr_publish.sh kirim" >&2; exit 1 ;; esac
 slug=quinaaa/kamen-rider-battride-war-genesis-android
 repo=$here/kamen-rider-battride-war-genesis-android

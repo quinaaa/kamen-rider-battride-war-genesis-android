@@ -284,8 +284,181 @@ static void kr_wide_early(void) {
     snprintf(m, sizeof m, "widescreen: camera aspect %.4f (screen %.0fx%.0f, KR_WIDE)", (double)a, w, h); kr_log(m);
 }
 
+/* kr-cheats (2026-12-24): One Hit Kill, Infinite Health and Infinite Special for Kamen Rider Battride War Genesis 01.02,
+ * single player, offline; found on the desktop build with gdb from the user's own dump (kr_hp.gdb, kr_hpw.gdb, kr_dmg.gdb):
+ *   - a character's life record at chr+0x440: +8 HP, +0xc max HP, +0x20 special gauge, +0x24 its max;
+ *   - the rider you play: *(*(*(0xc50048)+0x48)+0x60) (kr-cheats5, found by the cave's own log: +0x68, which the life item
+ *     also fills, is another character, the one picked first in the earlier tests);
+ *   - 0x5158d0 takes HP from a character (rbx) by xmm0; its caller 0x5134c0 (return 0x513d95) keeps the attacker at rbp-0x50.
+ * A jump at 0x5158ee goes to a cave in the zero tail of the code segment (0xa58240) that reads flag bytes in the last page
+ * of the data segment (0xc50f00 One Hit Kill, +1 Infinite Health): your rider hit with Infinite Health on loses nothing;
+ * a character hit by your rider with One Hit Kill on loses all its HP. Allies hitting enemies, and enemies hitting allies,
+ * stay as the game has them. A thread fills player 1's HP / special gauge (Infinite Health / Infinite Special) every
+ * 100 ms and reads KR_CHEATS_FILE (gow3data/cheats.state: onehit, health, special = 0|1) every 300 ms, so the launcher's
+ * Cheat tab and the in-game menu change them live. The function 0x5158d0 stays out of the recomp module (kr_make_recomp.sh). */
+#include <pthread.h>
+#include <time.h> /* nanosleep: usleep is hidden in strict C */
+static const unsigned char kr_ohk_cave[126] = {0x48,0x8b,0x83,0x40,0x04,0x00,0x00,0x51,0x52,0xff,0x05,0xc1,0x8c,0x1f,0x00,0x48,0x8b,0x15,0xf2,0x7d,0x1f,0x00,0x48,0x85,0xd2,0x74,0x5c,0x48,0x8b,0x52,0x48,0x48,0x85,0xd2,0x74,0x53,0x48,0x8b,0x52,0x60,0x48,0x85,0xd2,0x74,0x4a,0x48,0x89,0x15,0x94,0x8c,0x1f,0x00,0x48,0x39,0xd3,0x74,0x31,0x80,0x3d,0x80,0x8c,0x1f,0x00,0x00,0x74,0x35,0x48,0x8d,0x0d,0x0c,0xbb,0xab,0xff,0x48,0x39,0x4d,0x08,0x75,0x28,0x48,0x8b,0x4d,0x00,0x48,0x39,0x51,0xb0,0x75,0x1e,0xc5,0xf0,0x57,0xc9,0xc5,0xf8,0x2e,0xc1,0x76,0x14,0xc5,0xfa,0x10,0x40,0x08,0xeb,0x0d,0x80,0x3d,0x50,0x8c,0x1f,0x00,0x00,0x74,0x04,0xc5,0xf8,0x57,0xc0,0x5a,0x59,0xe9,0x37,0xd6,0xab,0xff};
+static const unsigned char kr_ohk_hook[7] = {0xe9,0x4d,0x29,0x54,0x00,0x90,0x90};
+static const unsigned char kr_ohk_was[7] = {0x48, 0x8b, 0x83, 0x40, 0x04, 0x00, 0x00};
+#define KR_CHEAT_FLAGS 0xc50f00u
+static unsigned char *kr_cheat_img;
+static char kr_cheat_file[512];
+static int kr_cheat_state[3]; /* onehit, health, special: written into the flag bytes at every tick */
+static void kr_cheat_apply(const char *spec) {
+    static const char *const names[3] = {"onehit", "health", "special"};
+    static int last[3] = {-1, -1, -1};
+    for (int k = 0; k < 3; ++k) {
+        const size_t len = strlen(names[k]);
+        const char *p = spec;
+        int v = 0;
+        while ((p = strstr(p, names[k])) != NULL) {
+            const char *q = p + len;
+            if ((p == spec || strchr(",; \n\r\t", p[-1])) && *q == '=') { v = atoi(q + 1); break; }
+            p = q;
+        }
+        v = v == 1;
+        kr_cheat_state[k] = v;
+        if (v == last[k]) continue;
+        fprintf(stderr, "Kamen Rider: cheat %s %s\n", names[k], v ? "on" : "off");
+        last[k] = v;
+    }
+}
+/* kr-cheats6: only pointers into the game's direct memory (0x10_0000_0000..0x11_0000_0000) are followed; the cave's last
+ * player (0xc50f08) is no longer used: after a stage it pointed into freed memory and its +0x440 sent this thread to a
+ * wild address (Pixel 7 Pro, game stopped 139 right after the stage ended). */
+static int kr_game_ptr(uintptr_t p) { return p >= 0x1000000000ull && p < 0x1100000000ull && !(p & 7); }
+static unsigned char *kr_player1(void) {
+    uintptr_t g, x, p;
+    memcpy(&g, kr_cheat_img + 0xc50048, sizeof g);
+    if (!kr_game_ptr(g)) return NULL;
+    memcpy(&x, (void *)(g + 0x48), sizeof x);
+    if (!kr_game_ptr(x)) return NULL;
+    memcpy(&p, (void *)(x + 0x60), sizeof p); /* kr-cheats5: the rider you play */
+    return kr_game_ptr(p) ? (unsigned char *)p : NULL;
+}
+/* kr-cheats2: the image is laid out (segments copied, bss cleared, relocations applied) after the imports are resolved,
+ * so the first form (written at resolve time) was wiped (the flags in the cleared bss, the cave in the code's zero tail):
+ * the thread waits until the image is relocated (or the game's pointer at 0xc50048 is set), then writes the jump and
+ * the cave once, and the flag bytes at every tick. */
+static int kr_cheat_install(void) {
+    unsigned char *img = kr_cheat_img;
+    if (memcmp(img + 0x5158ee, kr_ohk_was, sizeof kr_ohk_was)) { kr_log("cheats not installed: not the 01.02 eboot"); return 0; }
+    for (size_t i = 0; i < sizeof kr_ohk_cave; ++i)
+        if (img[0xa58240 + i]) { kr_log("cheats not installed: the cave is in use"); return 0; }
+    const uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+    const uintptr_t c0 = (uintptr_t)(img + 0xa58240) & ~(page - 1), h0 = (uintptr_t)(img + 0x5158ee) & ~(page - 1);
+    if (mprotect((void *)c0, (uintptr_t)(img + 0xa58240 + sizeof kr_ohk_cave) - c0, PROT_READ | PROT_WRITE | PROT_EXEC) ||
+        mprotect((void *)h0, (uintptr_t)(img + 0x5158ee + sizeof kr_ohk_hook) - h0, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        kr_log("cheats not installed: the eboot could not be written"); return 0;
+    }
+    memcpy(img + 0xa58240, kr_ohk_cave, sizeof kr_ohk_cave);
+    memcpy(img + 0x5158ee, kr_ohk_hook, sizeof kr_ohk_hook);
+    kr_log("cheats installed (One Hit Kill, Infinite Health, Infinite Special)");
+    if (kr_cheat_file[0]) {
+        char marker[sizeof kr_cheat_file + 4];
+        snprintf(marker, sizeof marker, "%s.on", kr_cheat_file); /* the in-game menu and the badge: the cheats are in this run */
+        FILE *m = fopen(marker, "w");
+        if (m) fclose(m);
+    }
+    return 1;
+}
+static void *kr_cheat_watch(void *unused) {
+    (void)unused;
+    const struct timespec soon = {0, 50 * 1000 * 1000}, pause = {0, 100 * 1000 * 1000}, settle = {5, 0};
+    /* kr-cheats3: right after the imports are resolved the probe lays the image out and closes it entirely (no access)
+     * before it opens its segments again; touching it then faulted and ended this thread. Nothing is read for 5 s, then
+     * only through a pipe (an unreadable page gives EFAULT there, not a fault) until the game's data can be read. */
+    nanosleep(&settle, NULL);
+    int fds[2];
+    if (pipe(fds)) return NULL;
+    for (int i = 0; i < 12000; ++i) { /* up to 10 minutes */
+        uintptr_t g;
+        if (write(fds[1], kr_cheat_img + 0xc50048, sizeof g) == (ssize_t)sizeof g &&
+            read(fds[0], &g, sizeof g) == (ssize_t)sizeof g && write(fds[1], kr_cheat_img + 0x5158ee, 8) == 8 &&
+            read(fds[0], &g, sizeof g) == (ssize_t)sizeof g)
+            break;
+        nanosleep(&soon, NULL);
+    }
+    close(fds[0]);
+    close(fds[1]);
+    if (!kr_cheat_install()) return NULL;
+    char buf[256], seen[256] = "";
+    unsigned tick = 0;
+    for (;;) {
+        ++tick;
+        if (kr_cheat_file[0] && tick % 3 == 0) {
+            FILE *in = fopen(kr_cheat_file, "r");
+            size_t n = 0;
+            if (in) { n = fread(buf, 1, sizeof buf - 1, in); fclose(in); }
+            buf[n] = 0;
+            if (strcmp(buf, seen)) { kr_cheat_apply(buf); strcpy(seen, buf); }
+        }
+        unsigned char *flags = kr_cheat_img + KR_CHEAT_FLAGS;
+        for (int k = 0; k < 3; ++k) flags[k] = (unsigned char)kr_cheat_state[k];
+        if (tick % 5 == 1) { /* kr-cheats-diag: the chain to player 1, logged whenever it changes */
+            uintptr_t g = 0, x = 0, pp = 0, lf = 0;
+            memcpy(&g, kr_cheat_img + 0xc50048, sizeof g);
+            if (kr_game_ptr(g)) memcpy(&x, (void *)(g + 0x48), sizeof x);
+            if (kr_game_ptr(x)) memcpy(&pp, (void *)(x + 0x60), sizeof pp);
+            if (kr_game_ptr(pp)) memcpy(&lf, (void *)(pp + 0x440), sizeof lf);
+            static uintptr_t seen_chain[4];
+            uintptr_t slot = 0;
+            memcpy(&slot, kr_cheat_img + KR_CHEAT_FLAGS + 8, sizeof slot);
+            static uintptr_t seen_slot;
+            uint32_t hits_now = 0;
+            memcpy(&hits_now, kr_cheat_img + KR_CHEAT_FLAGS + 0x10, sizeof hits_now);
+            static uint32_t seen_hits;
+            if (g != seen_chain[0] || x != seen_chain[1] || pp != seen_chain[2] || lf != seen_chain[3] || slot != seen_slot ||
+                (hits_now != seen_hits && tick % 50 == 1)) {
+                seen_hits = hits_now;
+                seen_chain[0] = g; seen_chain[1] = x; seen_chain[2] = pp; seen_chain[3] = lf; seen_slot = slot;
+                uintptr_t seen_player = 0;
+                memcpy(&seen_player, kr_cheat_img + KR_CHEAT_FLAGS + 8, sizeof seen_player);
+                uint32_t hits = 0;
+                memcpy(&hits, kr_cheat_img + KR_CHEAT_FLAGS + 0x10, sizeof hits);
+                fprintf(stderr, "Kamen Rider: cheats: image %p, *0xc50048 %#lx, +0x48 %#lx, +0x60 %#lx, life %#lx, seen player %#lx, hits %u, flags %d%d%d, hook %02x\n",
+                        (void *)kr_cheat_img, (unsigned long)g, (unsigned long)x, (unsigned long)pp, (unsigned long)lf,
+                        (unsigned long)seen_player, hits, flags[0], flags[1], flags[2], kr_cheat_img[0x5158ee]);
+            }
+        }
+        if (kr_cheat_state[1] || kr_cheat_state[2]) {
+            unsigned char *p = kr_player1();
+            uintptr_t life = 0;
+            if (p) memcpy(&life, p + 0x440, sizeof life);
+            if (kr_game_ptr(life)) {
+                float *f = (float *)life;
+                static unsigned char *said;
+                if (p != said) { /* each new player 1 (a new stage) once in the log */
+                    said = p;
+                    fprintf(stderr, "Kamen Rider: cheats: player 1 at %p, HP %.0f/%.0f, special %.0f/%.0f\n", (void *)p, f[2], f[3], f[8], f[9]);
+                }
+                if (kr_cheat_state[1] && f[3] > 0.0f && f[3] < 1e7f && f[2] < f[3]) f[2] = f[3];  /* HP = max */
+                if (kr_cheat_state[2] && f[9] > 0.0f && f[9] < 1e7f && f[8] < f[9]) f[8] = f[9];  /* special = max */
+            }
+        }
+        nanosleep(&pause, NULL);
+    }
+    return NULL;
+}
+static void kr_cheats_early(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    const char *on = getenv("KR_CHEATS");
+    unsigned char *img = runtime_probe_image();
+    if (!on || !on[0] || !strcmp(on, "0") || !img) return;
+    kr_cheat_img = img;
+    kr_cheat_apply(on);
+    const char *file = getenv("KR_CHEATS_FILE");
+    if (file && *file && strlen(file) + 4 < sizeof kr_cheat_file) strcpy(kr_cheat_file, file);
+    pthread_t th;
+    if (!pthread_create(&th, NULL, kr_cheat_watch, NULL)) pthread_detach(th);
+}
+
 uintptr_t runtime_kr_resolve(const char *name) {
     kr60_early(); /* kr-android-60fps: before the game runs */
+    kr_cheats_early(); /* kr-cheats */
     kr_wide_early(); /* kr-android-wide */
     for (size_t i = 0; i < sizeof(table) / sizeof(*table); ++i)
         if (!strcmp(name, table[i].key)) return (uintptr_t)table[i].fn;
@@ -402,7 +575,7 @@ LFE_FOLD_NEW = ('        if (!android_disk && p->channels==8) { /* kr-android-lf
 # 7. tools/android/device/run-bionic.sh (marker kr-android-bionic): the phone's settings for CUSA02716, before
 # Basara's .pkg block (render_res and setting() are known there).
 BIONIC_ANCHOR = 'if [ -f "${GOW3_GAME_DIR%/}/.bsr-pkg" ]; then # bsr-android-pkgread bsr-android-pkgread2\n'
-BIONIC_KR = '# ---- kr-android-bionic: Kamen Rider Battride War Genesis (CUSA02716, 01.02) ----\n# The desktop settings (kr_android_run.sh): the safe GPU settings, the host Ngs2 mixer, the movie sound (port 1) x2,\n# the menu\'s controller-speaker sounds through the speakers, more bass, the opening movie\'s held buffers (no flicker).\n# RESOLUTION 360p-720p: scene proxies (layout wo3u, as Warriors Orochi 3); FPS limit 60: the main loop\'s limiter at 60\n# (KR_60FPS, kr_android_patch.py kr-android-60fps).\n# kr-android-allports (2026-12-23): the phone settings Warriors Orochi 3 / DW8, Basara and DMC4 SE run with, the ones that\n# are not tied to their eboots: hybrid async shaders, 8-bit degamma, big compute shaders, flips at 50 ms, Mali\'s tiler\n# fixes, fast cores on MediaTek, staging and submit splits, texture budget by RAM. gow3data/kr.env (KEY=value lines)\n# overrides any of them.\nif [ "${GOW3_GAME_TITLE:-}" = CUSA02716 ]; then\n    if [ -f "$data_root/kr.env" ]; then\n        set -a; . "$data_root/kr.env"; set +a\n        echo "Kamen Rider: kr.env: $(tr \'\\n\' \' \' < "$data_root/kr.env")"\n    fi\n    kr_pipe=1 # kr-android-drawpipe (2026-12-23, KRDP on Adreno: 15 -> 8-10 us a draw, worst frames 117 -> 67-92 ms): the draw pipeline on every GPU\n    export GOW3_VK_RECORD_THREAD=${GOW3_VK_RECORD_THREAD:-0} GOW3_DRAW_PIPE=${GOW3_DRAW_PIPE:-$kr_pipe}\n    export GOW3_OBJECT_MOTION=${GOW3_OBJECT_MOTION:-0} GOW3_UPSCALER=${GOW3_UPSCALER:-off} GOW3_NAN_GUARD=${GOW3_NAN_GUARD:-0}\n    export GOW3_NGS2=${GOW3_NGS2:-1} GOW3_NGS2_LOOP_DELAY=${GOW3_NGS2_LOOP_DELAY:-1} GOW3_NGS2_MATRIX_FIT=${GOW3_NGS2_MATRIX_FIT:-1}\n    export DMC4_SFX_GAIN=${DMC4_SFX_GAIN:-1.0} DMC4_BGM_GAIN=${DMC4_BGM_GAIN:-1.0} DMC4_PAD_GAIN=${DMC4_PAD_GAIN:-1.0}\n    export GOW3_AUDIO_PORT_GAIN=${GOW3_AUDIO_PORT_GAIN:-1=2.0} GOW3_LFE_GAIN=${GOW3_LFE_GAIN:-0.7}\n    export KR_AV_HOLD=${KR_AV_HOLD:-3}\n    export GOW3_DEGAMMA_8BIT=${GOW3_DEGAMMA_8BIT:-1} # dw8: FORCE_DEGAMMA on 8-bit formats only\n    export GOW3_MAX_COMPUTE_SHADER_KB=${GOW3_MAX_COMPUTE_SHADER_KB:-256} # dw8-android-bigcs2\n    kr_mod=${KR_RECOMP:-$files/quina_b4s/bsr_recomp.so} # kr-android-recomp: the personal APK\'s module (kr_make_recomp.sh)\n    if [ "$kr_mod" != 0 ] && [ -f "$kr_mod" ]; then\n        export B4S_RECOMP=$kr_mod B4S_PRIVATE_DIR=$files B4S_RECOMP_BOOT=$base/data/boot-linked.bin\n        echo "Kamen Rider: recompiled code from $kr_mod"\n    fi\n    kr_ram_kb=$(sed -n \'s/^MemTotal: *\\([0-9]*\\).*/\\1/p\' /proc/meminfo 2>/dev/null)\n    if [ -z "${GOW3_GC_BUDGET_MB:-}" ]; then\n        if [ "${kr_ram_kb:-0}" -gt 12582912 ]; then GOW3_GC_BUDGET_MB=4096\n        elif [ "${kr_ram_kb:-0}" -gt 7340032 ]; then GOW3_GC_BUDGET_MB=3584\n        else GOW3_GC_BUDGET_MB=2560; fi\n    fi\n    export GOW3_GC_BUDGET_MB\n    case "$(getprop ro.soc.manufacturer 2>/dev/null)$(getprop ro.hardware 2>/dev/null)" in # bsr/dmc4/dw8: fast cores on MediaTek\n        *[Mm]edia[Tt]ek*|*mt[0-9]*) kr_pin_default=1 ;;\n        *) kr_pin_default=0 ;;\n    esac\n    if [ -z "${GOW3_THOR_CPUS:-}" ] && [ "${KR_PIN:-$kr_pin_default}" = 1 ]; then\n        kr_speed() { cat "$1/cpu_capacity" 2>/dev/null || cat "$1/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0; }\n        kr_max=0 kr_all=0\n        for kr_c in /sys/devices/system/cpu/cpu[0-9]*; do\n            kr_v=$(kr_speed "$kr_c"); kr_all=$((kr_all + 1))\n            [ "${kr_v:-0}" -gt "$kr_max" ] && kr_max=$kr_v\n        done\n        kr_list= kr_n=0\n        for kr_c in /sys/devices/system/cpu/cpu[0-9]*; do\n            kr_v=$(kr_speed "$kr_c")\n            if [ $((${kr_v:-0} * 100)) -ge $((kr_max * 85)) ]; then\n                kr_list=${kr_list:+$kr_list,}${kr_c##*cpu}; kr_n=$((kr_n + 1))\n            fi\n        done\n        if [ "$kr_max" -gt 0 ] && [ "$kr_n" -ge 4 ] && [ "$kr_n" -lt "$kr_all" ]; then\n            export GOW3_THOR_CPUS=$kr_list\n        fi\n    fi\n    if [ -e /dev/mali0 ]; then # wo3u/bsr/dmc4: Mali\'s tiler fixes\n        export GOW3_PASS_BARRIER=${GOW3_PASS_BARRIER:-1} GOW3_PASS_DYNSTATE=${GOW3_PASS_DYNSTATE:-1}\n        export GOW3_FEEDBACK_SPLIT=${GOW3_FEEDBACK_SPLIT:-1} GOW3_FRAG_SUBGROUP=${GOW3_FRAG_SUBGROUP:-0}\n        export GOW3_PASS_MERGE=${GOW3_PASS_MERGE:-1}\n        echo "Kamen Rider: Mali: draw pipe $GOW3_DRAW_PIPE, pass barrier $GOW3_PASS_BARRIER, pass state $GOW3_PASS_DYNSTATE, feedback split $GOW3_FEEDBACK_SPLIT, pass merge $GOW3_PASS_MERGE"\n    fi\n    # kr-android-syncshaders (2026-12-23): async shaders left new effect draws out while attacking (random flashes, KRFL);\n    # shaders built before their draws, as DMC4 SE (dmc4-android-easy): one flash at most, the first time. KR_ASYNC=1: async.\n    [ -n "${KR_ASYNC:-}" ] || KR_ASYNC=0 # wo3u/bsr-android-hybridasync: async pipelines, menus and full-screen passes at once\n    export BSR_ASYNC_HYBRID=${BSR_ASYNC_HYBRID:-1} GOW3_ASYNC_SHADERS=$KR_ASYNC\n    export GOW3_FLIP_SINCE_LAST=${GOW3_FLIP_SINCE_LAST:-1} # wo3u-android-flipslot: late frames at 50 ms, not 66.7\n    export GOW3_FAULT_DOWNLOAD_KB=${GOW3_FAULT_DOWNLOAD_KB:-32768} GOW3_SPLIT_SUBMIT=${GOW3_SPLIT_SUBMIT:-500} # dw8-android-sanct\n    export GOW3_STAGING_IDLE_FRAMES=${GOW3_STAGING_IDLE_FRAMES:-300} GOW3_STAGING_KEEP_MB=${GOW3_STAGING_KEEP_MB:-64} # dw8-android-staging\n    export GOW3_BUFFER_BLOCK_KB=${GOW3_BUFFER_BLOCK_KB:-64}\n    export GOW3_PREP_WORKERS=${GOW3_PREP_WORKERS:-0} GOW3_SLEEP_SPIN_US=${GOW3_SLEEP_SPIN_US:-0}\n    # kr-android-yieldsleep (2026-12-23, KRYS at 1080p: 18-25 -> 29-30 FPS, game CPU 355% -> 185% of a core): the\n    # yield loops of the sound streams and of the flip sleep 50 us after 32 yields in a row, so the spinning stops heating the cores.\n    export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-50}\n    # kr-android-shadows (2026-12-24): the launcher SHADOWS row (dmc.ini dw8_shadows). OFF: the 2048x2048 shadow maps get no\n    # casters (dmc-android-shadows3, the maps are still cleared: no shadows). LOW/MEDIUM: the game shadows for now (its map\n    # size is not found yet), HIGH: the game shadows. KR_SHADOWS=off|high overrides.\n    kr_shadows=${KR_SHADOWS:-$(setting dw8_shadows)}\n    if [ "$kr_shadows" = off ]; then export GOW3_DMC_NO_SHADOWS=1; else unset GOW3_DMC_NO_SHADOWS; fi\n    echo "Kamen Rider: shadows ${kr_shadows:-high} (GOW3_DMC_NO_SHADOWS=${GOW3_DMC_NO_SHADOWS:-0})"\n    # kr-android-vblank (2026-12-23, KRVB2 at 540p 60 FPS: battle 22-36 -> 51-59 FPS): the runtime PS4 vblank at 480 Hz, so\n    # a flip is shown about 2 ms after it is ready instead of on the next 60 Hz tick (a 20 ms frame no longer waits for\n    # 33 ms); GOW3_FPS_LIMIT keeps the cap. The game paces itself by the clock, not by vblanks. KR_VBLANK_HZ=60: as before.\n    export GOW3_VBLANK_HZ=${KR_VBLANK_HZ:-0}\n    # kr-android-noui (2026-12-23, KRTONE / D1080B against the PC dump): at 1080p GOW3_RENDER_RES (set for every game) turned\n    # on the runtime UI composition, and the game copy of its display buffer (ps 9d8c6760) read that UI layer (black with\n    # the HUD) instead of the scene: the grading pass 3e0f1d8c then had nothing to colour (grey 1080p). The PC never sets it;\n    # 360p-720p already unset it below.\n    # kr-android-wide (2026-12-24): the launcher WIDESCREEN switch on Home (dmc.ini kr_widescreen): the camera aspect\n    # follows the screen (KR_WIDE with KR_SCREEN_W/H from the app, runtime kr_wide_early) and the app stretches the\n    # frame over the screen (display_stretch 1 for it, kr_launcher.py). The HUD and the movies are stretched too.\n    if [ "$(setting kr_widescreen)" = 1 ]; then export KR_WIDE=${KR_WIDE:-1}; fi\n    echo "Kamen Rider: widescreen ${KR_WIDE:-0} (screen ${KR_SCREEN_W:-?}x${KR_SCREEN_H:-?})"\n    unset GOW3_RENDER_RES\n    if [ "$render_res" != 1920x1080 ]; then\n        export GOW3_SCENE_RES=${GOW3_SCENE_RES:-$render_res} GOW3_SCENE_LAYOUT=${GOW3_SCENE_LAYOUT:-wo3u}\n        unset DMC4_FIT_SIZE GOW3_DMC_SCREEN_SCISSOR GOW3_RENDER_RES\n        kr_toggles=${KR_TOGGLES:-576034141791858688}\n        echo "Kamen Rider: render_resolution $(setting render_resolution): scene proxies $GOW3_SCENE_RES (layout $GOW3_SCENE_LAYOUT), surface $GOW3_WINDOW_SIZE"\n    else\n        kr_toggles=${KR_TOGGLES:-576456354256920576}\n    fi\n    case "$(cat "$data_root/gow3.toggles" 2>/dev/null)" in\n        \'\'|576460749083246591|576456354256920576|576034141791858688) echo "$kr_toggles" > "$data_root/gow3.toggles" ;;\n    esac\n    kr_vsync=${KR_VSYNC:-$(setting vsync)}\n    if [ "$kr_vsync" = 0 ]; then export GOW3_VSYNC=0; else export GOW3_VSYNC=1; fi\n    kr_fps=$(setting fps_limit); [ "$kr_fps" = 60 ] || kr_fps=30\n    export GOW3_FPS_LIMIT=${KR_FPS:-$kr_fps}\n    if [ "$GOW3_FPS_LIMIT" = 60 ]; then export KR_60FPS=${KR_60FPS:-1}; else export KR_60FPS=${KR_60FPS:-0} GOW3_FPS_LIMIT=30; fi\n    echo "Kamen Rider: FPS $GOW3_FPS_LIMIT (KR_60FPS=$KR_60FPS), VSync $GOW3_VSYNC, $((${kr_ram_kb:-0} / 1024)) MiB RAM, texture budget $GOW3_GC_BUDGET_MB MiB, fast cores ${GOW3_THOR_CPUS:-not pinned}, async shaders $GOW3_ASYNC_SHADERS, draw pipe $GOW3_DRAW_PIPE, yield sleep $GOW3_YIELD_SLEEP_US us, vblank ${GOW3_VBLANK_HZ} (0 = 480 Hz), degamma $GOW3_DEGAMMA_8BIT, toggles $(cat "$data_root/gow3.toggles")"\n    echo "Kamen Rider: sound: port gain $GOW3_AUDIO_PORT_GAIN, pad $DMC4_PAD_GAIN, LFE $GOW3_LFE_GAIN"\nfi\n'
+BIONIC_KR = '# ---- kr-android-bionic: Kamen Rider Battride War Genesis (CUSA02716, 01.02) ----\n# The desktop settings (kr_android_run.sh): the safe GPU settings, the host Ngs2 mixer, the movie sound (port 1) x2,\n# the menu\'s controller-speaker sounds through the speakers, more bass, the opening movie\'s held buffers (no flicker).\n# RESOLUTION 360p-720p: scene proxies (layout wo3u, as Warriors Orochi 3); FPS limit 60: the main loop\'s limiter at 60\n# (KR_60FPS, kr_android_patch.py kr-android-60fps).\n# kr-android-allports (2026-12-23): the phone settings Warriors Orochi 3 / DW8, Basara and DMC4 SE run with, the ones that\n# are not tied to their eboots: hybrid async shaders, 8-bit degamma, big compute shaders, flips at 50 ms, Mali\'s tiler\n# fixes, fast cores on MediaTek, staging and submit splits, texture budget by RAM. gow3data/kr.env (KEY=value lines)\n# overrides any of them.\nif [ "${GOW3_GAME_TITLE:-}" = CUSA02716 ]; then\n    if [ -f "$data_root/kr.env" ]; then\n        set -a; . "$data_root/kr.env"; set +a\n        echo "Kamen Rider: kr.env: $(tr \'\\n\' \' \' < "$data_root/kr.env")"\n    fi\n    kr_pipe=1 # kr-android-drawpipe (2026-12-23, KRDP on Adreno: 15 -> 8-10 us a draw, worst frames 117 -> 67-92 ms): the draw pipeline on every GPU\n    export GOW3_VK_RECORD_THREAD=${GOW3_VK_RECORD_THREAD:-0} GOW3_DRAW_PIPE=${GOW3_DRAW_PIPE:-$kr_pipe}\n    export GOW3_OBJECT_MOTION=${GOW3_OBJECT_MOTION:-0} GOW3_UPSCALER=${GOW3_UPSCALER:-off} GOW3_NAN_GUARD=${GOW3_NAN_GUARD:-0}\n    export GOW3_NGS2=${GOW3_NGS2:-1} GOW3_NGS2_LOOP_DELAY=${GOW3_NGS2_LOOP_DELAY:-1} GOW3_NGS2_MATRIX_FIT=${GOW3_NGS2_MATRIX_FIT:-1}\n    export DMC4_SFX_GAIN=${DMC4_SFX_GAIN:-1.0} DMC4_BGM_GAIN=${DMC4_BGM_GAIN:-1.0} DMC4_PAD_GAIN=${DMC4_PAD_GAIN:-1.0}\n    export GOW3_AUDIO_PORT_GAIN=${GOW3_AUDIO_PORT_GAIN:-1=2.0} GOW3_LFE_GAIN=${GOW3_LFE_GAIN:-0.7}\n    export KR_AV_HOLD=${KR_AV_HOLD:-3}\n    export GOW3_DEGAMMA_8BIT=${GOW3_DEGAMMA_8BIT:-1} # dw8: FORCE_DEGAMMA on 8-bit formats only\n    # kr-cheats (2026-12-24): One Hit Kill, Infinite Health, Infinite Special (runtime kr_cheats_early; the launcher\'s Cheat\n    # tab writes gow3data/cheats.state, read live). dmc.ini kr_cheats=0 leaves them out.\n    rm -f "$data_root/cheats.state.on"\n    if [ "$(setting kr_cheats)" != 0 ] && [ -z "${KR_CHEATS:-}" ]; then\n        export KR_CHEATS=1 KR_CHEATS_FILE="$data_root/cheats.state"\n    fi\n    export GOW3_MAX_COMPUTE_SHADER_KB=${GOW3_MAX_COMPUTE_SHADER_KB:-256} # dw8-android-bigcs2\n    kr_mod=${KR_RECOMP:-$files/quina_b4s/bsr_recomp.so} # kr-android-recomp: the personal APK\'s module (kr_make_recomp.sh)\n    if [ "$kr_mod" != 0 ] && [ -f "$kr_mod" ]; then\n        export B4S_RECOMP=$kr_mod B4S_PRIVATE_DIR=$files B4S_RECOMP_BOOT=$base/data/boot-linked.bin\n        echo "Kamen Rider: recompiled code from $kr_mod"\n    fi\n    kr_ram_kb=$(sed -n \'s/^MemTotal: *\\([0-9]*\\).*/\\1/p\' /proc/meminfo 2>/dev/null)\n    if [ -z "${GOW3_GC_BUDGET_MB:-}" ]; then\n        if [ "${kr_ram_kb:-0}" -gt 12582912 ]; then GOW3_GC_BUDGET_MB=4096\n        elif [ "${kr_ram_kb:-0}" -gt 7340032 ]; then GOW3_GC_BUDGET_MB=3584\n        else GOW3_GC_BUDGET_MB=2560; fi\n    fi\n    export GOW3_GC_BUDGET_MB\n    case "$(getprop ro.soc.manufacturer 2>/dev/null)$(getprop ro.hardware 2>/dev/null)" in # bsr/dmc4/dw8: fast cores on MediaTek\n        *[Mm]edia[Tt]ek*|*mt[0-9]*) kr_pin_default=1 ;;\n        *) kr_pin_default=0 ;;\n    esac\n    if [ -z "${GOW3_THOR_CPUS:-}" ] && [ "${KR_PIN:-$kr_pin_default}" = 1 ]; then\n        kr_speed() { cat "$1/cpu_capacity" 2>/dev/null || cat "$1/cpufreq/cpuinfo_max_freq" 2>/dev/null || echo 0; }\n        kr_max=0 kr_all=0\n        for kr_c in /sys/devices/system/cpu/cpu[0-9]*; do\n            kr_v=$(kr_speed "$kr_c"); kr_all=$((kr_all + 1))\n            [ "${kr_v:-0}" -gt "$kr_max" ] && kr_max=$kr_v\n        done\n        kr_list= kr_n=0\n        for kr_c in /sys/devices/system/cpu/cpu[0-9]*; do\n            kr_v=$(kr_speed "$kr_c")\n            if [ $((${kr_v:-0} * 100)) -ge $((kr_max * 85)) ]; then\n                kr_list=${kr_list:+$kr_list,}${kr_c##*cpu}; kr_n=$((kr_n + 1))\n            fi\n        done\n        if [ "$kr_max" -gt 0 ] && [ "$kr_n" -ge 4 ] && [ "$kr_n" -lt "$kr_all" ]; then\n            export GOW3_THOR_CPUS=$kr_list\n        fi\n    fi\n    if [ -e /dev/mali0 ]; then # wo3u/bsr/dmc4: Mali\'s tiler fixes\n        export GOW3_PASS_BARRIER=${GOW3_PASS_BARRIER:-1} GOW3_PASS_DYNSTATE=${GOW3_PASS_DYNSTATE:-1}\n        export GOW3_FEEDBACK_SPLIT=${GOW3_FEEDBACK_SPLIT:-1} GOW3_FRAG_SUBGROUP=${GOW3_FRAG_SUBGROUP:-0}\n        export GOW3_PASS_MERGE=${GOW3_PASS_MERGE:-1}\n        echo "Kamen Rider: Mali: draw pipe $GOW3_DRAW_PIPE, pass barrier $GOW3_PASS_BARRIER, pass state $GOW3_PASS_DYNSTATE, feedback split $GOW3_FEEDBACK_SPLIT, pass merge $GOW3_PASS_MERGE"\n    fi\n    # kr-android-syncshaders (2026-12-23): async shaders left new effect draws out while attacking (random flashes, KRFL);\n    # shaders built before their draws, as DMC4 SE (dmc4-android-easy): one flash at most, the first time. KR_ASYNC=1: async.\n    [ -n "${KR_ASYNC:-}" ] || KR_ASYNC=0 # wo3u/bsr-android-hybridasync: async pipelines, menus and full-screen passes at once\n    export BSR_ASYNC_HYBRID=${BSR_ASYNC_HYBRID:-1} GOW3_ASYNC_SHADERS=$KR_ASYNC\n    export GOW3_FLIP_SINCE_LAST=${GOW3_FLIP_SINCE_LAST:-1} # wo3u-android-flipslot: late frames at 50 ms, not 66.7\n    export GOW3_FAULT_DOWNLOAD_KB=${GOW3_FAULT_DOWNLOAD_KB:-32768} GOW3_SPLIT_SUBMIT=${GOW3_SPLIT_SUBMIT:-500} # dw8-android-sanct\n    export GOW3_STAGING_IDLE_FRAMES=${GOW3_STAGING_IDLE_FRAMES:-300} GOW3_STAGING_KEEP_MB=${GOW3_STAGING_KEEP_MB:-64} # dw8-android-staging\n    export GOW3_BUFFER_BLOCK_KB=${GOW3_BUFFER_BLOCK_KB:-64}\n    export GOW3_PREP_WORKERS=${GOW3_PREP_WORKERS:-0} GOW3_SLEEP_SPIN_US=${GOW3_SLEEP_SPIN_US:-0}\n    # kr-android-yieldsleep (2026-12-23, KRYS at 1080p: 18-25 -> 29-30 FPS, game CPU 355% -> 185% of a core): the\n    # yield loops of the sound streams and of the flip sleep 50 us after 32 yields in a row, so the spinning stops heating the cores.\n    export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-50}\n    # kr-android-shadows (2026-12-24): the launcher SHADOWS row (dmc.ini dw8_shadows). OFF: the 2048x2048 shadow maps get no\n    # casters (dmc-android-shadows3, the maps are still cleared: no shadows). LOW/MEDIUM: the game shadows for now (its map\n    # size is not found yet), HIGH: the game shadows. KR_SHADOWS=off|high overrides.\n    kr_shadows=${KR_SHADOWS:-$(setting dw8_shadows)}\n    if [ "$kr_shadows" = off ]; then export GOW3_DMC_NO_SHADOWS=1; else unset GOW3_DMC_NO_SHADOWS; fi\n    echo "Kamen Rider: shadows ${kr_shadows:-high} (GOW3_DMC_NO_SHADOWS=${GOW3_DMC_NO_SHADOWS:-0})"\n    # kr-android-vblank (2026-12-23, KRVB2 at 540p 60 FPS: battle 22-36 -> 51-59 FPS): the runtime PS4 vblank at 480 Hz, so\n    # a flip is shown about 2 ms after it is ready instead of on the next 60 Hz tick (a 20 ms frame no longer waits for\n    # 33 ms); GOW3_FPS_LIMIT keeps the cap. The game paces itself by the clock, not by vblanks. KR_VBLANK_HZ=60: as before.\n    export GOW3_VBLANK_HZ=${KR_VBLANK_HZ:-0}\n    # kr-android-noui (2026-12-23, KRTONE / D1080B against the PC dump): at 1080p GOW3_RENDER_RES (set for every game) turned\n    # on the runtime UI composition, and the game copy of its display buffer (ps 9d8c6760) read that UI layer (black with\n    # the HUD) instead of the scene: the grading pass 3e0f1d8c then had nothing to colour (grey 1080p). The PC never sets it;\n    # 360p-720p already unset it below.\n    # kr-android-wide (2026-12-24): the launcher WIDESCREEN switch on Home (dmc.ini kr_widescreen): the camera aspect\n    # follows the screen (KR_WIDE with KR_SCREEN_W/H from the app, runtime kr_wide_early) and the app stretches the\n    # frame over the screen (display_stretch 1 for it, kr_launcher.py). The HUD and the movies are stretched too.\n    if [ "$(setting kr_widescreen)" = 1 ]; then export KR_WIDE=${KR_WIDE:-1}; fi\n    echo "Kamen Rider: widescreen ${KR_WIDE:-0} (screen ${KR_SCREEN_W:-?}x${KR_SCREEN_H:-?})"\n    unset GOW3_RENDER_RES\n    if [ "$render_res" != 1920x1080 ]; then\n        export GOW3_SCENE_RES=${GOW3_SCENE_RES:-$render_res} GOW3_SCENE_LAYOUT=${GOW3_SCENE_LAYOUT:-wo3u}\n        unset DMC4_FIT_SIZE GOW3_DMC_SCREEN_SCISSOR GOW3_RENDER_RES\n        kr_toggles=${KR_TOGGLES:-576034141791858688}\n        echo "Kamen Rider: render_resolution $(setting render_resolution): scene proxies $GOW3_SCENE_RES (layout $GOW3_SCENE_LAYOUT), surface $GOW3_WINDOW_SIZE"\n    else\n        kr_toggles=${KR_TOGGLES:-576456354256920576}\n    fi\n    case "$(cat "$data_root/gow3.toggles" 2>/dev/null)" in\n        \'\'|576460749083246591|576456354256920576|576034141791858688) echo "$kr_toggles" > "$data_root/gow3.toggles" ;;\n    esac\n    kr_vsync=${KR_VSYNC:-$(setting vsync)}\n    if [ "$kr_vsync" = 0 ]; then export GOW3_VSYNC=0; else export GOW3_VSYNC=1; fi\n    kr_fps=$(setting fps_limit); [ "$kr_fps" = 60 ] || kr_fps=30\n    export GOW3_FPS_LIMIT=${KR_FPS:-$kr_fps}\n    if [ "$GOW3_FPS_LIMIT" = 60 ]; then export KR_60FPS=${KR_60FPS:-1}; else export KR_60FPS=${KR_60FPS:-0} GOW3_FPS_LIMIT=30; fi\n    echo "Kamen Rider: FPS $GOW3_FPS_LIMIT (KR_60FPS=$KR_60FPS), VSync $GOW3_VSYNC, $((${kr_ram_kb:-0} / 1024)) MiB RAM, texture budget $GOW3_GC_BUDGET_MB MiB, fast cores ${GOW3_THOR_CPUS:-not pinned}, async shaders $GOW3_ASYNC_SHADERS, draw pipe $GOW3_DRAW_PIPE, yield sleep $GOW3_YIELD_SLEEP_US us, vblank ${GOW3_VBLANK_HZ} (0 = 480 Hz), degamma $GOW3_DEGAMMA_8BIT, toggles $(cat "$data_root/gow3.toggles")"\n    echo "Kamen Rider: sound: port gain $GOW3_AUDIO_PORT_GAIN, pad $DMC4_PAD_GAIN, LFE $GOW3_LFE_GAIN"\nfi\n'
 
 
 # 8. avplayer_common.h (marker kr-android-avqueue): game stopped 139 in GetVideoData on the phone (2026-12-23, Redmi,
@@ -946,5 +1119,90 @@ def main():
         print('vk_rasterizer.cpp: GOW3_TEX_LOG_PS texture log (kr-android-texlog)')
 
 
+# kr-android-overlay (2026-12-24): GOW3_APP0_OVERLAY=<folder> serves a file of the game from that folder when it is
+# there (the fan English patch's CUSA02716-mods: only its changed files), the game folder or the .pkg files for
+# the rest, as shadPS4 reads <game>-mods. Read-only, files only (folders are listed from the game).
+OVL_HELPER_OLD = '/* bsr-android-pkgread: the game read straight from its .pkg files (B4S-Android\'s runtime_file.c hooks, GPL-2.0-or-later). */\n'
+OVL_HELPER_NEW = (
+    '/* kr-android-overlay: GOW3_APP0_OVERLAY, a folder whose files replace the game\'s of the same path (mods). */\n'
+    'static const char *overlay_dir(void) {\n'
+    '    static int init; static char dir[768];\n'
+    '    if (!__atomic_load_n(&init,__ATOMIC_ACQUIRE)) {\n'
+    '        const char *e=getenv("GOW3_APP0_OVERLAY");\n'
+    '        struct stat s;\n'
+    '        if (e && *e && !stat(e,&s) && S_ISDIR(s.st_mode)) {\n'
+    '            snprintf(dir,sizeof(dir),"%s",e);\n'
+    '            printf("Runtime: /app0 overlay %s (GOW3_APP0_OVERLAY)\\n",dir);\n'
+    '        }\n'
+    '        __atomic_store_n(&init,1,__ATOMIC_RELEASE);\n'
+    '    }\n'
+    '    return dir[0] ? dir : NULL;\n'
+    '}\n'
+    'static int overlay_file(const char *guest,char *out,size_t size) {\n'
+    '    const char *d=overlay_dir();\n'
+    '    if (!d || !guest || !*guest) return 0;\n'
+    '    const char *rel=guest[0]!=\'/\' ? guest : !strncmp(guest,"/app0/",6) ? guest+6 : !strncmp(guest,"/hostapp/",9) ? guest+9 : NULL;\n'
+    '    if (!rel || !*rel) return 0;\n'
+    '    char p[1024]; struct stat s;\n'
+    '    if ((size_t)snprintf(p,sizeof(p),"%s/%s",d,rel)>=sizeof(p) || stat(p,&s) || !S_ISREG(s.st_mode)) return 0;\n'
+    '    if (out) snprintf(out,size,"%s",p);\n'
+    '    static int logged;\n'
+    '    if (__atomic_add_fetch(&logged,1,__ATOMIC_RELAXED)<=32) printf("Runtime: overlay file %s\\n",rel);\n'
+    '    return 1;\n'
+    '}\n' + OVL_HELPER_OLD)
+OVL_PKG_OLD = ('static const B4sPkgNode *pkg_node(const char *guest) {\n'
+               '    if (!b4s_pkgfs_active() || !guest || !*guest) return NULL;\n')
+OVL_PKG_NEW = ('static const B4sPkgNode *pkg_node(const char *guest) {\n'
+               '    if (!b4s_pkgfs_active() || !guest || !*guest) return NULL;\n'
+               '    if (overlay_file(guest,NULL,0)) return NULL; /* kr-android-overlay: the overlay\'s file, not the package\'s */\n')
+OVL_TR_OLD = '    if (!result && app0 && access(out,F_OK)) casefold_path(out,size,host_len); /* wo3u-casefold */\n'
+OVL_TR_NEW = OVL_TR_OLD + ('    if (!result && m && (app0 || !strcmp(m->guest,"/hostapp"))) { /* kr-android-overlay */\n'
+                           '        char ov[1024];\n'
+                           '        if (overlay_file(buffer,ov,sizeof(ov))) snprintf(out,size,"%s",ov);\n'
+                           '    }\n')
+
+
+def overlay(src):
+    path = src / 'runtime_file.c'
+    text, crlf = read(path)
+    if 'kr-android-overlay' in text:
+        print('src/runtime_file.c (/app0 overlay): already patched')
+        return
+    # overlay_file is defined above pkg_node but used in translate (earlier in the file): declare it first
+    text = replace_once(text, '#include "pkgfs.h" /* bsr-android-pkgread: B4S-Android\'s .pkg reader (src/runtime_pkgfs.c) */\n',
+                        '#include "pkgfs.h" /* bsr-android-pkgread: B4S-Android\'s .pkg reader (src/runtime_pkgfs.c) */\n'
+                        '#include <stddef.h>\n'
+                        'static int overlay_file(const char *guest,char *out,size_t size); /* kr-android-overlay */\n',
+                        'runtime_file.c overlay declaration')
+    text = replace_once(text, OVL_HELPER_OLD, OVL_HELPER_NEW, 'runtime_file.c overlay helper')
+    text = replace_once(text, OVL_PKG_OLD, OVL_PKG_NEW, 'runtime_file.c pkg_node overlay')
+    text = replace_once(text, OVL_TR_OLD, OVL_TR_NEW, 'runtime_file.c translate overlay')
+    write(path, text, crlf)
+    print('src/runtime_file.c: /app0 overlay (GOW3_APP0_OVERLAY, kr-android-overlay)')
+
+
+# kr-android-overlay on the phone: the launcher writes GOW3_APP0_OVERLAY into launch.env when a mods folder is found
+# (kr_launcher.py), and prepared the boot image from the mods' eboot.bin: run-bionic imports the key and checks that
+# eboot against the prepared identity.
+OVL_RB_KEYS_OLD = '               GOW3_READBACK_LINEAR; do\n'
+OVL_RB_KEYS_NEW = '               GOW3_READBACK_LINEAR GOW3_APP0_OVERLAY; do # kr-android-overlay: + the mods folder\n'
+OVL_RB_SHA_OLD = '        [ "${GOW3_GAME_TITLE:-}" = CUSA02882 ] && eboot_file=$game_dir/BH${REO_GAME:-1}HD/bh${REO_GAME:-1}hd.elf\n'
+OVL_RB_SHA_NEW = OVL_RB_SHA_OLD + ('        # kr-android-overlay: the boot image was prepared from the mods\' eboot.bin\n'
+                                   '        [ -n "${GOW3_APP0_OVERLAY:-}" ] && [ -f "$GOW3_APP0_OVERLAY/eboot.bin" ] && eboot_file=$GOW3_APP0_OVERLAY/eboot.bin\n')
+
+
+def overlay_rb(path):
+    text, crlf = read(path)
+    if 'kr-android-overlay' in text:
+        print('run-bionic.sh (mods folder): already patched')
+        return
+    text = replace_once(text, OVL_RB_KEYS_OLD, OVL_RB_KEYS_NEW, 'run-bionic.sh launch.env keys')
+    text = replace_once(text, OVL_RB_SHA_OLD, OVL_RB_SHA_NEW, 'run-bionic.sh eboot identity')
+    write(path, text, crlf)
+    print('run-bionic.sh: mods folder from launch.env (GOW3_APP0_OVERLAY, kr-android-overlay)')
+
+
 if __name__ == '__main__':
     main()
+    overlay(ROOT / 'src')  # kr-android-overlay
+    overlay_rb(ROOT / 'tools/android/device/run-bionic.sh')  # kr-android-overlay

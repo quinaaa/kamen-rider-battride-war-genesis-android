@@ -447,6 +447,56 @@ if 'kr-driverauto' not in _t:
     _dm.write_text(_t, encoding='utf-8')
 print('Launcher: a downloaded or imported driver is selected at once (kr-driverauto)')
 
+# kr-mods (2026-12-24): a mods folder over the game, as shadPS4 reads <game>-mods (the fan English patch's
+# apply_kit.py output, CUSA02716-mods: only the changed files, no game data from us). Looked for at
+# <game folder>-mods, then <internal storage>/PS4/CUSA02716-mods (next to the .pkg files), or dmc.ini kr_mods_dir.
+# Found: the boot image and the patch compile use its eboot.bin (translated strings, same code), through a small
+# folder of links to the game in the app's storage, and launch.env names it for the runtime (GOW3_APP0_OVERLAY,
+# kr_android_patch.py kr-android-overlay).
+_gp = _java / 'data/Gow3Prepare.kt'
+_t = _gp.read_text(encoding='utf-8')
+if 'kr-mods' not in _t:
+    _t = _once(_t, '        val eboot = File(gameDir, "eboot.bin")\n',
+               '        // kr-mods: a mods folder over the game (its eboot.bin is the one prepared)\n'
+               '        val krMods = krModsDir(gameDir, catalog.titleId, ini)\n'
+               '        val prepDir = if (krMods != null && File(krMods, "eboot.bin").isFile) krView(context, gameDir, krMods) ?: gameDir else gameDir\n'
+               '        if (krMods != null) Log.i(TAG, "mods folder ${krMods.path} (prepared from ${prepDir.path})")\n'
+               '        val eboot = File(prepDir, "eboot.bin")\n', 'Gow3Prepare eboot')
+    _t = _once(_t, '            nativeBootLinked(gameDir.absolutePath, outDir.absolutePath, modules.toTypedArray())\n',
+               '            nativeBootLinked(prepDir.absolutePath, outDir.absolutePath, modules.toTypedArray()) // kr-mods\n',
+               'Gow3Prepare boot image')
+    _t = _once(_t, '            appendLine("export GOW3_PATCH_INPUTS=\'{}\'")\n',
+               '            appendLine("export GOW3_PATCH_INPUTS=\'{}\'")\n'
+               '            if (krMods != null) appendLine("export GOW3_APP0_OVERLAY=\'${krMods.absolutePath}\'") // kr-mods\n',
+               'Gow3Prepare launch.env')
+    _t = _once(_t, '    private fun sha256(file: File): String {\n',
+               '    /** kr-mods: the mods folder for this game, or null. */\n'
+               '    private fun krModsDir(gameDir: File, titleId: String, ini: Map<String, String>): File? {\n'
+               '        val named = ini["kr_mods_dir"]?.trim()?.takeIf { it.isNotEmpty() && it != "0" }\n'
+               '        if (ini["kr_mods_dir"]?.trim() == "0") return null\n'
+               '        val candidates = listOfNotNull(\n'
+               '            named?.let { File(it) },\n'
+               '            File(gameDir.path.trimEnd(\'/\') + "-mods"),\n'
+               '            File(android.os.Environment.getExternalStorageDirectory(), "PS4/$titleId-mods"),\n'
+               '        )\n'
+               '        return candidates.firstOrNull { it.isDirectory && (it.list()?.isNotEmpty() == true) }\n'
+               '    }\n'
+               '    /** kr-mods: links to the game\'s files with the mods\' eboot.bin, for the boot image (app storage). */\n'
+               '    private fun krView(context: Context, gameDir: File, mods: File): File? = try {\n'
+               '        val view = File(context.filesDir, "kr_mods_view")\n'
+               '        view.deleteRecursively(); view.mkdirs()\n'
+               '        File(mods, "eboot.bin").copyTo(File(view, "eboot.bin"), overwrite = true)\n'
+               '        gameDir.listFiles()?.forEach { child ->\n'
+               '            if (child.name != "eboot.bin") android.system.Os.symlink(child.absolutePath, File(view, child.name).path)\n'
+               '        }\n'
+               '        view\n'
+               '    } catch (error: Exception) {\n'
+               '        Log.e(TAG, "mods view failed", error); null\n'
+               '    }\n'
+               '    private fun sha256(file: File): String {\n', 'Gow3Prepare helpers')
+    _gp.write_text(_t, encoding='utf-8')
+print('Launcher: mods folder over the game (English patch), eboot from it (kr-mods)')
+
 # kr-malisx (2026-12-24): malisx2 (bmdhacks, a Vulkan driver for Arm Mali on the stock kbase kernel driver) in the
 # driver download list, after the two PanVK builds. On the Pixel 7 Pro (Mali-G710) it runs the game where the system
 # driver does not. run-bionic already copies its frames by the CPU (bsr-android-malisxcopy).
@@ -473,3 +523,132 @@ if _ds.is_file():
     print('Launcher: malisx2 (Mali) in the driver downloads (kr-malisx)')
 else:
     print('Launcher: no driver_sources.json: malisx2 not added (kr-malisx)')
+
+# kr-fpsdefault (2026-12-24): the Home FPS row showed 60 while dmc.ini had no fps_limit yet, and the runtime reads a
+# missing key as 30 (run-bionic kr-android-bionic): a tester saw "60" but played at 30. The row now shows 30 when the
+# key is missing (what the game gets) and offers only what the runtime has: 30 and 60.
+_lp = _java / 'data/model/LaunchParams.kt'
+_t = _lp.read_text(encoding='utf-8')
+if 'kr-fpsdefault' not in _t:
+    _old = ('                LaunchOption("30", R.string.param_option_30),\n'
+            '                LaunchOption("60", R.string.param_option_60),\n'
+            '                LaunchOption("120", R.string.param_option_120),\n'
+            '                LaunchOption("240", R.string.param_option_240),\n'
+            '                LaunchOption("0", R.string.param_option_unlimited),\n'
+            '            ),\n'
+            '            // 移动端优化默认值：以 60 封顶，避免无限帧率导致发热与耗电。\n'
+            '            // 与 tools/android/config/gow3-default.ini 保持一致。\n'
+            '            defaultValue = "60",\n')
+    _new = ('                LaunchOption("30", R.string.param_option_30),\n'
+            '                LaunchOption("60", R.string.param_option_60),\n'
+            '            ),\n'
+            '            defaultValue = "30", // kr-fpsdefault: a missing fps_limit is 30 in the runtime; only 30 and 60 exist\n')
+    if _t.count(_old) != 1:
+        sys.exit(f'STOP: LaunchParams.kt fps_limit found {_t.count(_old)}x (kr-fpsdefault)')
+    _lp.write_text(_t.replace(_old, _new), encoding='utf-8')
+print('Launcher: FPS row shows 30 when unset, choices 30 / 60 (kr-fpsdefault)')
+
+# kr-cheats (2026-12-24): the Cheat tab in the launcher (CheatScreen_kr.kt from kr_cheats_tab.kt), in the in-game menu
+# (CheatPane_kr.java from kr_cheats_pane.java) and the badge over the game (CheatBadgeOverlay_kr.java), as WO3U's are;
+# the runtime side is kr_android_patch.py kr-cheats (One Hit Kill, Infinite Health, Infinite Special, gow3data/cheats.state).
+import shutil as _sh
+for _src, _dst in (('kr_cheats_tab.kt', 'feature/mods/CheatScreen_kr.kt'),
+                   ('kr_cheats_pane.java', 'game/drawer/CheatPane_kr.java'),
+                   ('kr_cheats_badge.java', 'game/CheatBadgeOverlay_kr.java')):
+    if not (here / _src).is_file():
+        sys.exit(f'STOP: missing {here / _src}')
+    _sh.copyfile(here / _src, _java / _dst)
+
+
+def _kr_edit(path, fn):
+    text = path.read_text(encoding='utf-8')
+    new = fn(text)
+    if new != text:
+        path.write_text(new, encoding='utf-8')
+
+
+def _kr_once(text, old, new, what):
+    if text.count(old) != 1:
+        sys.exit(f'STOP: {what}: found {text.count(old)}x (kr-cheats)')
+    return text.replace(old, new)
+
+
+def _kr_cheat_tab(t):
+    if 'LauncherTab.CHEAT' in t:
+        return t
+    t = _kr_once(t, 'private enum class LauncherTab { HOME, SETTINGS, MODS, ABOUT }',
+                 'private enum class LauncherTab { HOME, SETTINGS, MODS, CHEAT, ABOUT } // kr-cheats', 'LauncherTab')
+    t = _kr_once(t, 'import com.gow3.android.feature.mods.ModsScreen\n',
+                 'import com.gow3.android.feature.mods.ModsScreen\nimport com.gow3.android.feature.mods.CheatScreen\n', 'LauncherScreen import')
+    t = _kr_once(t, '        LauncherTab.MODS -> ModsScreen()\n',
+                 '        LauncherTab.MODS -> ModsScreen()\n        LauncherTab.CHEAT -> CheatScreen() // kr-cheats\n', 'LauncherScreen tab content')
+    t = _kr_once(t, '            NavItem(LauncherTab.MODS, selectedTab == LauncherTab.MODS, stringResource(R.string.nav_mods), "☰", onTabSelected)\n',
+                 '            NavItem(LauncherTab.MODS, selectedTab == LauncherTab.MODS, stringResource(R.string.nav_mods), "☰", onTabSelected)\n'
+                 '            NavItem(LauncherTab.CHEAT, selectedTab == LauncherTab.CHEAT, "Cheat", "⚔", onTabSelected)\n', 'LauncherScreen bottom item')
+    return _kr_once(t, '        RailItem(LauncherTab.MODS, selectedTab == LauncherTab.MODS, stringResource(R.string.nav_mods), "☰", onTabSelected)\n',
+                    '        RailItem(LauncherTab.MODS, selectedTab == LauncherTab.MODS, stringResource(R.string.nav_mods), "☰", onTabSelected)\n'
+                    '        Spacer(Modifier.height(10.dp))\n'
+                    '        RailItem(LauncherTab.CHEAT, selectedTab == LauncherTab.CHEAT, "Cheat", "⚔", onTabSelected)\n', 'LauncherScreen rail item')
+
+
+def _kr_cheat_drawer(t):
+    if 'CheatPane' in t:
+        return t
+    t = _kr_once(t, '        registerPane(new ControlsPane(ctx, callbacks));\n',
+                 '        registerPane(new ControlsPane(ctx, callbacks));\n        registerPane(new CheatPane(ctx)); // kr-cheats\n', 'GameDrawer pane')
+    return _kr_once(t, '        if (pane instanceof ControlsPane) return DrawerTab.CONTROLS;\n',
+                    '        if (pane instanceof ControlsPane) return DrawerTab.CONTROLS;\n'
+                    '        if (pane instanceof CheatPane) return DrawerTab.CHEAT; // kr-cheats\n', 'GameDrawer tabOf')
+
+
+_kr_edit(_java / 'ui/LauncherScreen.kt', _kr_cheat_tab)
+_kr_edit(_java / 'game/drawer/DrawerTab.java', lambda t: t if 'CHEAT' in t else _kr_once(t,
+         '    GRAPHICS,\n    CONTROLS\n', '    GRAPHICS,\n    CONTROLS,\n    CHEAT // kr-cheats\n', 'DrawerTab'))
+_kr_edit(_java / 'game/drawer/DrawerTabSpec.java', lambda t: t if 'case CHEAT' in t else _kr_once(t,
+         '            case CONTROLS: return new DrawerTabSpec(R.string.drawer_tab_controls, R.drawable.ic_gamepad);\n',
+         '            case CONTROLS: return new DrawerTabSpec(R.string.drawer_tab_controls, R.drawable.ic_gamepad);\n'
+         '            case CHEAT: return new DrawerTabSpec(R.string.kr_drawer_tab_cheat, R.drawable.ic_cheats); // kr-cheats\n', 'DrawerTabSpec'))
+_kr_edit(_java / 'game/drawer/GameDrawer.java', _kr_cheat_drawer)
+_kr_edit(_java / 'game/GameActivity.java', lambda t: t if 'CheatBadgeOverlay' in t else _kr_once(t,
+         '        screen.addView(perfHud,frame(-1,-1,Gravity.CENTER));\n',
+         '        screen.addView(perfHud,frame(-1,-1,Gravity.CENTER));\n'
+         '        screen.addView(new CheatBadgeOverlay(this),frame(-1,-1,Gravity.CENTER)); // kr-cheats\n', 'GameActivity cheat badge'))
+_kr_edit(_app / 'res/values/strings.xml', lambda t: t if 'kr_drawer_tab_cheat' in t else _kr_once(t, '</resources>',
+         '    <!-- kr-cheats -->\n'
+         '    <string name="kr_drawer_tab_cheat">Cheat</string>\n'
+         '    <string name="kr_cheat_onehit">1 Hit Kill</string>\n'
+         '    <string name="kr_cheat_health">Infinite Health</string>\n'
+         '    <string name="kr_cheat_special">Infinite Special</string>\n</resources>', 'strings.xml cheats'))
+print('Launcher: Cheat tab, in-game Cheat pane and badge (kr-cheats: One Hit Kill, Health, Special)')
+
+# kr-english (2026-12-25): the ENGLISH PATCH card on the Patch tab: the player picks the fan patch kit they downloaded
+# (vrieza's v102 kit, its .zip or its manifest.csv); the launcher patches the player's own game files into files/kr_mods
+# (KrEnglishPatch.java from kr_english_patch.java: the kit's own VCDIFF decoder, apply_kit.py, MIT, ported) and the
+# game reads that folder over its own (Gow3Prepare kr-mods: files/kr_mods is looked at too).
+for _src, _dst in (('kr_english_patch.java', 'data/session/KrEnglishPatch.java'),
+                   ('kr_english_card.kt', 'feature/mods/KrEnglishCard_kr.kt')):
+    if not (here / _src).is_file():
+        sys.exit(f'STOP: missing {here / _src}')
+    _sh.copyfile(here / _src, _java / _dst)
+_kr_edit(_java / 'feature/mods/ModsScreen.kt', lambda t: t if 'KrEnglishPatchCard' in t else _kr_once(t,
+         '                PatchShadowRow(ini, !saving) { level -> // dw8-android-shadows6\n',
+         '                KrEnglishPatchCard() // kr-english\n'
+         '                PatchShadowRow(ini, !saving) { level -> // dw8-android-shadows6\n', 'ModsScreen English patch card'))
+
+
+def _kr_english_prepare(t):
+    if 'kr-english' in t:
+        return t
+    t = _kr_once(t, '        val krMods = krModsDir(gameDir, catalog.titleId, ini)\n',
+                 '        val krMods = krModsDir(gameDir, catalog.titleId, ini, context) // kr-english\n', 'Gow3Prepare mods call')
+    t = _kr_once(t, '    private fun krModsDir(gameDir: File, titleId: String, ini: Map<String, String>): File? {\n',
+                 '    private fun krModsDir(gameDir: File, titleId: String, ini: Map<String, String>, context: Context): File? {\n',
+                 'Gow3Prepare mods signature')
+    return _kr_once(t, '            named?.let { File(it) },\n',
+                    '            named?.let { File(it) },\n'
+                    '            File(context.filesDir, "kr_mods").takeIf { File(it, ".kr-english").isFile }, // kr-english: the launcher\'s patch\n',
+                    'Gow3Prepare mods candidates')
+
+
+_kr_edit(_java / 'data/Gow3Prepare.kt', _kr_english_prepare)
+print('Launcher: ENGLISH PATCH card on the Patch tab, the fan kit applied to your own game (kr-english)')

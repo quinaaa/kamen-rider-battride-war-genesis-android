@@ -574,6 +574,7 @@ static int dw8_this_game(void) {
 #include <unistd.h>
 #if defined(__ANDROID__) || defined(__linux__)
 #include <sys/syscall.h>
+#include <sys/prctl.h> /* wo3u-evfstats: thread names */
 long syscall(long number, ...);
 #endif
 #define EVF_ERR(n) ((int32_t)(UINT32_C(0x80020000) | (n)))
@@ -587,8 +588,77 @@ typedef struct DwFlag {
     pthread_mutex_t lock;
     pthread_cond_t cond;
     char name[32];
+    /* wo3u-evfstats: WO3U_EVF_STATS=1, time spent waiting on this flag, by whom, and who set it */
+    uint64_t st_wait_ns, st_waits, st_sets;
+    char st_waiter[16], st_setter[16];
 } DwFlag;
 static void dwf_dump_start(void);
+/* ---- wo3u-evfstats (2026-12-24): which event flag the game's threads wait on, for how long, and which thread
+ * sets it (the chain that holds a busy Warriors Orochi 3 frame at 30-50 ms while every thread waits). Every 5 s:
+ * the flags with the most waiting, as ms/s, waits/s, the waiting thread and the setting thread. */
+static int dwf_stats_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("WO3U_EVF_STATS"); on = e && e[0] == '1'; }
+    return on;
+}
+static DwFlag *dwf_all[1024];
+static unsigned dwf_all_n;
+static void dwf_thread_name(char out[16]) {
+    out[0] = 0;
+#if defined(__ANDROID__) || defined(__linux__)
+    prctl(PR_GET_NAME, out, 0, 0, 0);
+#endif
+    out[15] = 0;
+}
+static uint64_t dwf_now_ns(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+static void *dwf_stats_main(void *arg) {
+    (void)arg;
+    for (;;) {
+        sleep(5);
+        DwFlag *top[10] = {0};
+        unsigned n = __atomic_load_n(&dwf_all_n, __ATOMIC_ACQUIRE);
+        if (n > sizeof(dwf_all) / sizeof(*dwf_all)) n = sizeof(dwf_all) / sizeof(*dwf_all);
+        for (unsigned i = 0; i < n; ++i) {
+            DwFlag *f = dwf_all[i];
+            if (!f || !f->st_waits) continue;
+            for (unsigned k = 0; k < 10; ++k)
+                if (!top[k] || f->st_wait_ns > top[k]->st_wait_ns) {
+                    for (unsigned m = 9; m > k; --m) top[m] = top[m - 1];
+                    top[k] = f; break;
+                }
+        }
+        if (top[0]) fprintf(stderr, "Event flags (5 s, most waited first, WO3U_EVF_STATS):\n");
+        for (unsigned k = 0; k < 10 && top[k]; ++k) {
+            DwFlag *f = top[k];
+            pthread_mutex_lock(&f->lock);
+            fprintf(stderr, "  '%s' %p: waited %.1f ms/s in %.0f waits/s (avg %.2f ms) by %s; set %.0f/s by %s\n",
+                    f->name, (void *)f, f->st_wait_ns / 5e6, f->st_waits / 5.0, f->st_wait_ns / 1e6 / (double)f->st_waits,
+                    f->st_waiter[0] ? f->st_waiter : "?", f->st_sets / 5.0, f->st_setter[0] ? f->st_setter : "?");
+            pthread_mutex_unlock(&f->lock);
+        }
+        for (unsigned i = 0; i < n; ++i) {
+            DwFlag *f = dwf_all[i];
+            if (!f) continue;
+            pthread_mutex_lock(&f->lock);
+            f->st_wait_ns = f->st_waits = f->st_sets = 0;
+            pthread_mutex_unlock(&f->lock);
+        }
+    }
+    return NULL;
+}
+static void dwf_stats_register(DwFlag *f) {
+    if (!dwf_stats_on()) return;
+    unsigned i = __atomic_fetch_add(&dwf_all_n, 1, __ATOMIC_ACQ_REL);
+    if (i < sizeof(dwf_all) / sizeof(*dwf_all)) __atomic_store_n(&dwf_all[i], f, __ATOMIC_RELEASE);
+    if (i == 0) {
+        pthread_t thread;
+        if (!pthread_create(&thread, NULL, dwf_stats_main, NULL)) pthread_detach(thread);
+        fprintf(stderr, "Runtime: event flag waits printed every 5 s (WO3U_EVF_STATS)\n");
+    }
+}
 static DwFlag *dwf(void *handle) {
     DwFlag *f = handle;
     return f && f->magic == EF_MAGIC && !f->deleted ? f : NULL;
@@ -603,6 +673,7 @@ static ABI int32_t dwf_create(DwFlag **out, const char *name, uint32_t attr, uin
     if (name) snprintf(f->name, sizeof(f->name), "%s", name);
     *out = f;
     dwf_dump_start();
+    dwf_stats_register(f); /* wo3u-evfstats */
     if (ult_log()) printf("Runtime: event flag %p '%s' attr=0x%x initial=0x%llx\n", (void *)f, f->name, attr, (unsigned long long)init);
     return 0;
 }
@@ -620,6 +691,7 @@ static ABI int32_t dwf_set(DwFlag *handle, uint64_t bits) {
     if (!f) return EVF_ERR(3);
     pthread_mutex_lock(&f->lock);
     f->bits |= bits;
+    if (dwf_stats_on()) { ++f->st_sets; dwf_thread_name(f->st_setter); } /* wo3u-evfstats */
     pthread_cond_broadcast(&f->cond);
     pthread_mutex_unlock(&f->lock);
     return 0;
@@ -734,6 +806,7 @@ static ABI int32_t dwf_wait(DwFlag *handle, uint64_t bits, uint32_t mode, uint64
     int32_t r = 0;
     ++f->waiters;
     DwWaiter *registered = dwf_match(f, bits, mode) ? NULL : dwf_waiter_add(f, bits, mode, timeout_us);
+    const uint64_t st_start = dwf_stats_on() && !dwf_match(f, bits, mode) ? dwf_now_ns() : 0; /* wo3u-evfstats */
     while (!dwf_match(f, bits, mode)) {
         if (f->generation != generation) { r = f->deleted ? EVF_ERR(3) : EVF_ERR(85); break; }
         if (timeout_us) {
@@ -743,6 +816,7 @@ static ABI int32_t dwf_wait(DwFlag *handle, uint64_t bits, uint32_t mode, uint64
         } else pthread_cond_wait(&f->cond, &f->lock);
     }
     --f->waiters;
+    if (st_start) { f->st_wait_ns += dwf_now_ns() - st_start; ++f->st_waits; dwf_thread_name(f->st_waiter); }
     dwf_waiter_remove(registered);
     if (!r) dwf_consume(f, bits, mode, result);
     else if (result) *result = f->bits;
@@ -781,7 +855,7 @@ static int wo3u_this_game(void) {
     static int on = -1;
     if (on < 0) {
         const char *title = getenv("GOW3_GAME_TITLE"), *port = getenv("WO3U_PORT");
-        on = (title && !strcmp(title, "CUSA00661")) || (port && port[0] == '1');
+        on = (title && (!strcmp(title, "CUSA00661") || !strcmp(title, "CUSA00907"))) || (port && port[0] == '1'); /* wo3u-907: the Asian (Chinese) edition */
     }
     return on;
 }
@@ -802,7 +876,10 @@ static ABI int32_t wo3u_msg_open(const unsigned char *param) {
     }
     /* "Import data from WARRIORS OROCHI 3 for the PlayStation(R)3 system?" -> NO: that needs PSN, which this port never
      * contacts (YES led to the PSN sign-in notice and sceNpGetPlatformType). Every other question: YES / OK. */
-    wo3u_next_button = (mode == 1 && kind == 1 && text && !strncmp(text, "Import data", 11)) ? 2 : 1;
+    /* wo3u-907: CUSA00907 (Chinese) asks to inherit (繼承) data from the PS3 version and from the Japanese one on PSN:
+     * every such question gets NO, except "是否確定要中斷…" ("stop the inheriting?"), which gets YES. */
+    wo3u_next_button = (mode == 1 && kind == 1 && text &&
+                        (!strncmp(text, "Import data", 11) || (strstr(text, "\xe7\xb9\xbc\xe6\x89\xbf") && !strstr(text, "\xe4\xb8\xad\xe6\x96\xb7")))) ? 2 : 1;
     static int logged;
     if (logged++ < 32)
         fprintf(stderr, "wo3u: sceMsgDialogOpen mode %d, %s %d, answer %s, text \"%.200s\"\n", mode,
@@ -1425,6 +1502,7 @@ def main():
     launcher_version(ROOT / 'tools/android/device/run-bionic.sh') # wo3u-android-launchver
     old_kernel(ROOT / 'cpu/guest_cpu_fex.cpp', ROOT / 'src/runtime_memory.c') # wo3u-android-oldkernel
     perf2(ROOT / 'tools/android/device/run-bionic.sh') # wo3u-android-perf2
+    yield0(ROOT / 'tools/android/device/run-bionic.sh') # wo3u-android-yield0
 
 
 # dw8-android-perf (2026-12-16): Basara's, DMC4 SE's and Resident Evil Origins' settings for Dynasty Warriors 8 XL.
@@ -4595,6 +4673,23 @@ def perf2(run_bionic):
         return
     write(run_bionic, replace_once(text, PERF2_OLD, PERF2_NEW, 'run-bionic.sh WO3U perf2'), crlf)
     print('run-bionic.sh: WO3U yield sleep 50 us and the draw pipeline on every GPU (wo3u-android-perf2)')
+
+
+# wo3u-android-yield0 (2026-12-24, WOF5 / WOF6 / WOF7 on a Redmi 24018RPACG, 360p at 60 FPS, the same busy battle):
+# with the 50 us yield sleep the frame chain sat at 28-35 FPS for long stretches; with none (GOW3_YIELD_SLEEP_US=0)
+# its lowest was 36-37 and most of it 45-57. WO3U's update threads poll in yield loops about 140 times a second
+# (WAIT_STATS: ThreadUpdate 0.4 ms a wait); each sleep made every poll later. Kamen Rider keeps its 50 (its own block).
+YIELD0_OLD = '        export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-50} # wo3u-android-perf2: polling threads sleep 50 us after 32 yields\n'
+YIELD0_NEW = ('        export GOW3_YIELD_SLEEP_US=${GOW3_YIELD_SLEEP_US:-0} # wo3u-android-yield0: no yield sleep (WOF5-7: 28-35 -> 36-57 FPS)\n')
+
+
+def yield0(run_bionic):
+    text, crlf = read(run_bionic)
+    if 'wo3u-android-yield0' in text:
+        print('run-bionic.sh (WO3U no yield sleep): already patched')
+        return
+    write(run_bionic, replace_once(text, YIELD0_OLD, YIELD0_NEW, 'run-bionic.sh WO3U yield sleep 0'), crlf)
+    print('run-bionic.sh: WO3U without the yield sleep (wo3u-android-yield0)')
 
 
 if __name__ == '__main__':

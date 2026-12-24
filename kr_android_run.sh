@@ -69,11 +69,31 @@ else
     echo "${KR_TOGGLES:-576456354256920576}" > "$GOW3_TOGGLE_FILE"
 fi
 
+# kr-android-overlay (2026-12-24): KR_MODS=<folder> (default ../PS4/CUSA02716-mods when it exists: the fan English
+# patch's apply_kit.py output) is read over the game folder (GOW3_APP0_OVERLAY); KR_MODS=0: the plain game. Its
+# eboot.bin (translated strings, same code) is the one linked: a folder of links to the game with that eboot.
+mods=${KR_MODS:-$(cd -- "$here/../PS4" 2>/dev/null && pwd)/CUSA02716-mods}
+[[ $mods != 0 && -d $mods ]] || mods=
+link_game=$game
+if [[ -n $mods ]]; then
+    export GOW3_APP0_OVERLAY=$mods
+    if [[ -f $mods/eboot.bin ]]; then
+        link_game=$out/game_view
+        rm -rf "$link_game"; mkdir -p "$link_game/sce_sys"
+        for e in "$game"/*; do [[ $(basename "$e") == eboot.bin || $(basename "$e") == sce_sys ]] || ln -s "$e" "$link_game/"; done
+        for e in "$game"/sce_sys/*; do ln -s "$e" "$link_game/sce_sys/"; done
+        ln -s "$mods/eboot.bin" "$link_game/eboot.bin"
+        [[ ! -f $mods/sce_sys/param.sfo ]] || ln -sf "$mods/sce_sys/param.sfo" "$link_game/sce_sys/param.sfo"
+    fi
+    echo "Kamen Rider: mods over the game from $mods"
+fi
 # sce_module has libc.prx and libSceFios2.prx only (link_libc.py not needed). Linked again when
-# the eboot, the linker or the runtime is newer than the image.
-if [[ ! -f $out/boot-linked.bin || $game/eboot.bin -nt $out/boot-linked.bin || $scripts/link_modules.py -nt $out/boot-linked.bin || $probe -nt $out/boot-linked.bin ]]; then
-    python3 "$scripts/prepare.py" "$game" --out "$out"
-    python3 "$scripts/link_modules.py" "$game" --out "$out" --modules libc.prx libSceFios2.prx
+# the eboot (or which eboot: the game's or the mods'), the linker or the runtime is newer than the image.
+if [[ ! -f $out/boot-linked.bin || $link_game/eboot.bin -nt $out/boot-linked.bin || $scripts/link_modules.py -nt $out/boot-linked.bin || $probe -nt $out/boot-linked.bin ||
+      $(cat "$out/eboot.src" 2>/dev/null) != $(readlink -f "$link_game/eboot.bin") ]]; then
+    python3 "$scripts/prepare.py" "$link_game" --out "$out"
+    python3 "$scripts/link_modules.py" "$link_game" --out "$out" --modules libc.prx libSceFios2.prx
+    readlink -f "$link_game/eboot.bin" > "$out/eboot.src"
 fi
 python3 "$scripts/content_profile.py" "$game" --out "$out" --sku full
 args=("$out/boot-linked.bin" --content-profile "$out/content.bin" --app0 "$game" --user "$user" --timeout 0)

@@ -102,6 +102,17 @@ sites += [0x362a00, 0x30755c]
 # kr-android-wide (2026-12-24): the camera constructor 0x3019c0 (its 16:9 aspect at 0x301a38) runs under FEX, so the
 # aspect the runtime writes (KR_WIDE) takes effect.
 sites += [0x301a38]
+# kr-recomp-bridge (2026-12-24, KR 60 FPS on a Dimensity 9400+, twice at the same place with two drivers): native code
+# jumped into the body of 0x3256f0 (0x3260d7, a jump the lifter could not follow), then the code entered at 0x26b9b0
+# never returned to the bridge and the module crashed (signal 11). These functions run under FEX.
+sites += [0x3256f0, 0x3260d7, 0x26b9b0]
+# kr-cheats (2026-12-24): the damage function 0x5158d0 runs under FEX, so the One Hit Kill / Infinite Health jump the runtime
+# writes at 0x5158ee (kr_android_patch.py kr-cheats) takes effect.
+sites += [0x5158ee]
+# kr-cheats-ohk (2026-12-24, phone: Infinite Health and Special worked, One Hit Kill not): One Hit Kill reads the attacker
+# from the hit function 0x5134c0's own frame (return 0x513d95, rbp-0x50), which its recompiled form does not keep as the
+# game does; it runs under FEX too.
+sites += [0x513d90]
 for m in re.finditer(r'<Line Type="(\w+)" Address="0x([0-9a-fA-F]+)" Value="(?:0x)?([0-9a-fA-F]+)"', open(sys.argv[2]).read()):
     addr, size = int(m.group(2), 16), max(1, len(m.group(3)) // 2)
     sites.extend(range(addr, addr + size))

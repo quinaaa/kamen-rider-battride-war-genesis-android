@@ -1,31 +1,41 @@
-Kamen Rider: Battride War Genesis (PS4, CUSA02716 v01.02) on Android. First release.
+Kamen Rider: Battride War Genesis (PS4, CUSA02716 v01.02) on Android. Version 0.1.1.
 
 **No game files are included.** Use your own dump of the game. The port never connects to official servers.
 
-### What's in it
+### New in 0.1.1
 
-**Launcher**
-- The launcher of the Dynasty Warriors 8 XL and Warriors Orochi 3 ports, with its own artwork (no game images in the APK).
-- Load Folder or **Load PKG** (the game is read straight from your .pkg files, nothing is extracted).
-- The game folder or .pkg is checked for damage when you load it.
-- Update 01.02 is required: Home asks for it, and LAUNCH stays off until it is in.
-- GPU driver picker on Home, with downloads for Turnip (Adreno), PanVK and **malisx2** (Mali). A driver you download or import is selected at once.
+**English patch, installed from the launcher**
+- Patch tab → **ENGLISH PATCH** → **INSTALL**, then pick the fan English patch kit by **vrieza** that you downloaded:
+  https://github.com/vrieza/kamen-rider-battride-war-genesis-english-patch (the v102 kit). Its **.zip** works as downloaded;
+  an extracted kit works too (pick its `manifest.csv`).
+- The kit is applied to **your own** Japanese 1.02 game, from a folder or straight from your **.pkg** files (nothing is
+  extracted). Every file is checked against the kit's checksums before and after; if your game is not the unmodified
+  1.02 dump, nothing is changed and the launcher tells you which file differs.
+- **REMOVE** brings the game back to Japanese. The kit's optional extras are not applied.
+- Translation by vrieza, CC BY-NC-SA 4.0. The kit is not included in this APK or this repository: download it from
+  vrieza's page. The movies and the trophies stay Japanese (as in the kit).
 
-**Graphics**
-- Resolution on Home: **1080p / 720p / 540p / 480p / 360p** (below 1080p the 3D scene is drawn smaller and scaled to the screen).
-- **Widescreen** switch on Home for screens wider than 16:9: the camera shows more at the sides. The HUD and the movies are stretched for now.
-- **Shadows OFF / ON** on the Patch tab. OFF draws about 25-30% less in busy battles (+5 to 8 FPS on the test tablet).
+**Cheats** (single player, offline)
+- New **Cheat** tab in the launcher and in the in-game menu, with a small badge on screen while one is on:
+  - **1 Hit Kill**: every hit of yours takes the enemy's HP to zero (hits by allies stay as they are).
+  - **Infinite Health**: your rider loses no HP.
+  - **Infinite Special**: your rider's special gauge stays full.
+- All off until you turn them on; they change live while you play.
 
-**Frame rate**
-- **FPS limit 30 or 60** on Home. 60 runs the game's own frame limiter at 60. Busy battles need a fast phone: on the test tablet 540p at 60 gives 51-59 FPS in battle with shadows off.
+**Fixes**
+- The FPS row on Home showed 60 before it was ever set, while the game ran at 30. It now shows what the game gets and
+  offers 30 and 60 only.
 
-**Sound**
-- Battle music, movie sound and the controller-speaker sounds (played through the phone's speakers).
+### What's in it (from 0.1.0)
+- Load Folder or **Load PKG**, damage check of the game, update 01.02 required.
+- Resolution 1080p / 720p / 540p / 480p / 360p, Widescreen switch, Shadows OFF / ON, FPS limit 30 or 60.
+- GPU driver picker with downloads for Turnip (Adreno), PanVK and malisx2 (Mali).
 
 ### Known issues
 - Mali phones are slow in busy battles (about 20 FPS on a Pixel 7 Pro at 540p). The system driver of the Pixel 7 Pro does not start the game: use malisx2 or PanVK.
+- Phones with Android's older kernels (4.9, e.g. Snapdragon 712 phones) stop at start; 3-4 GB RAM is not enough.
 - On some Adreno tablets one short flash can show once in a battle.
-- Widescreen stretches the HUD and the movies.
+- Widescreen stretches the HUD and the movies. With the English patch some texts may be too wide for their boxes (see the kit's notes).
 
 ### Requirements
 - Android phone with a Vulkan 1.3 driver (Qualcomm Adreno with Turnip recommended; Mali with malisx2 or PanVK works but is slower).
@@ -33,9 +43,10 @@ Kamen Rider: Battride War Genesis (PS4, CUSA02716 v01.02) on Android. First rele
 - Your own dump of Kamen Rider: Battride War Genesis (CUSA02716, update 01.02).
 
 ### Install
-1. Download the APK below and install it.
+1. Download the APK below and install it (it updates 0.1.0; your settings and saves stay).
 2. Open the launcher, set your CUSA02716 folder or load your .pkg files (base game and update 01.02).
-3. Pick a resolution and the FPS limit on Home, press Launch.
+3. Optional: Patch tab → ENGLISH PATCH → INSTALL, pick the kit's .zip.
+4. Pick a resolution and the FPS limit on Home, press Launch.
 
 ### Source
 The source of this release (build scripts, launcher, runtime changes) is in this repository: SOURCES.md, BUILD.md, `patches/`. GPL-2.0-or-later.
@@ -48,4 +59,4 @@ If this port helps you, you can support my work. Donations are for my time on th
 - USDT on Solana (SPL, send on the Solana network only): `9xAs88mShwMJ1WykfyN7Yyma8Q9ryK9zcvJe9C8ewpks`
 
 ---
-Based on gow3_android by zFitness (GPL-2.0-or-later): https://github.com/zFitness/gow3_android. DW8XL PC Port / SanctuaryPort by worrycloud23 (GPL-2.0). B4S-Android by PotatoRecomp / DeZer04 (GPL-2.0-or-later). Mesa (Turnip, PanVK), malisx2 by bmdhacks, FEX-Emu, shadPS4 and their contributors. Kamen Rider © Ishimori Production Inc. / Toei Company, Ltd.; the game © BANDAI NAMCO Entertainment Inc. Not affiliated with or endorsed by Ishimori Production, Toei, BANDAI NAMCO Entertainment or Sony Interactive Entertainment.
+Based on gow3_android by zFitness (GPL-2.0-or-later): https://github.com/zFitness/gow3_android. DW8XL PC Port / SanctuaryPort by worrycloud23 (GPL-2.0). B4S-Android by PotatoRecomp / DeZer04 (GPL-2.0-or-later). Mesa (Turnip, PanVK), malisx2 by bmdhacks, the English patch kit by vrieza (its VCDIFF decoder, MIT, ported to the launcher), FEX-Emu, shadPS4 and their contributors. Kamen Rider © Ishimori Production Inc. / Toei Company, Ltd.; the game © BANDAI NAMCO Entertainment Inc. Not affiliated with or endorsed by Ishimori Production, Toei, BANDAI NAMCO Entertainment or Sony Interactive Entertainment.

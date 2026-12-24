@@ -102,7 +102,7 @@
  gpu/shadps4/video_core/renderer_vulkan/vk_null_resources.cpp                                 |  190 ++++++++
  gpu/shadps4/video_core/renderer_vulkan/vk_null_resources.h                                   |   72 +++
  gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp                                 |  551 ++++++++++++++++++++++-
- gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp                         |   10 +
+ gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp                         |   27 ++
  gpu/shadps4/video_core/renderer_vulkan/vk_presenter.cpp                                      |  136 +++++-
  gpu/shadps4/video_core/renderer_vulkan/vk_presenter.h                                        |    2 +
  gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp                                     | 2361 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
@@ -130,6 +130,7 @@
  patches/God_of_War_III_Remastered_CUSA00302.xml                                              |   53 +++
  patches/God_of_War_III_Remastered_CUSA00365.xml                                              |   36 ++
  patches/God_of_War_III_Remastered_CUSA00661.xml                                              |   26 ++
+ patches/God_of_War_III_Remastered_CUSA00907.xml                                              |   26 ++
  patches/God_of_War_III_Remastered_CUSA01022.xml                                              |   29 ++
  patches/God_of_War_III_Remastered_CUSA01159.xml                                              |  125 ++++++
  patches/God_of_War_III_Remastered_CUSA01708.xml                                              |   72 +++
@@ -157,7 +158,7 @@
  src/ngs2_dw8/hevag_coefs.h                                                                   |  148 +++++++
  src/ngs2_dw8/ngs2_compat.hpp                                                                 |   51 +++
  src/pkgfs.h                                                                                  |   54 +++
- src/probe.c                                                                                  | 1005 ++++++++++++++++++++++++++++++++++++++++++
+ src/probe.c                                                                                  | 1016 ++++++++++++++++++++++++++++++++++++++++++
  src/runtime.c                                                                                |   55 ++-
  src/runtime.h                                                                                |    2 +
  src/runtime_audio.c                                                                          |   64 ++-
@@ -166,10 +167,10 @@
  src/runtime_dmc4.c                                                                           |  165 +++++++
  src/runtime_dmc_files.c                                                                      |  151 +++++++
  src/runtime_dro.c                                                                            |  300 +++++++++++++
- src/runtime_dw8.c                                                                            | 1741 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- src/runtime_file.c                                                                           |  240 +++++++++-
+ src/runtime_dw8.c                                                                            | 1818 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/runtime_file.c                                                                           |  273 +++++++++++-
  src/runtime_kernel.c                                                                         |   61 ++-
- src/runtime_kr.c                                                                             |  263 +++++++++++
+ src/runtime_kr.c                                                                             |  436 ++++++++++++++++++
  src/runtime_memory.c                                                                         |   93 +++-
  src/runtime_ngs2.c                                                                           | 1008 ++++++++++++++++++++++++++++++++++++++++++
  src/runtime_pad.c                                                                            |  142 +++++-
@@ -183,6 +184,6 @@
  src/runtime_tr.c                                                                             |  777 ++++++++++++++++++++++++++++++++
  src/runtime_wa.c                                                                             |  497 +++++++++++++++++++++
  tools/android/build_bionic.sh                                                                |   16 +-
- tools/android/device/run-bionic.sh                                                           |  908 +++++++++++++++++++++++++++++++++++++-
+ tools/android/device/run-bionic.sh                                                           |  929 ++++++++++++++++++++++++++++++++++++++-
  tools/android/runtime/runtime-manifest.bionic.json                                           |    4 +-
- 187 files changed, 27499 insertions(+), 519 deletions(-)
+ 188 files changed, 27856 insertions(+), 520 deletions(-)
