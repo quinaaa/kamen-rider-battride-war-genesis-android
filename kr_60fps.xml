@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- kr-60fps (2026-12-23): Kamen Rider Battride War Genesis (CUSA02716 v01.02) at 60 FPS. The main loop's frame
+     limiter (0x24a8b0) waits 1000 / [loop+0x2d4] ms, a rate the game reads from its settings (30); the other rate,
+     [loop+0x2d0], is 60 and is used when [loop+0x2f8] is set. The jne at 0x24a8dd becomes jmp: always 1000 / 60. -->
+<Patch>
+    <Metadata Title="Kamen Rider Battride War Genesis" Name="60 FPS" Note="The main loop's frame limiter at 60 FPS instead of 30." Author="Quina" PatchVer="1.0" AppVer="01.02" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Address="0x24a8dd" Value="eb" Pattern="c4 c1 7a 10 86 d0 02 00 00 41 83 be f8 02 00 00 00 c5 f2 5e c8 75 0d c4 c1 7a 5e 86 d4 02 00 00" At="0x15" />
+        </PatchList>
+    </Metadata>
+</Patch>
