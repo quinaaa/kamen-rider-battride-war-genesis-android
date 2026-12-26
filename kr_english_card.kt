@@ -20,6 +20,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,8 +51,58 @@ import kotlinx.coroutines.withContext
 internal object KrEnglish {
     fun modsDir(context: Context): File = File(context.filesDir, "kr_mods")
 
+    // kr-english-dl (2026-12-25): DOWNLOAD & INSTALL takes the kit from vrieza's own GitHub releases (the latest release's
+    // asset for game 1.02, "...-v102.zip"; the v1.0.0 one if GitHub's API cannot be read), on the player's phone, as
+    // the player would download it. Nothing is hosted by this port. The kit's checksums are checked as for a picked file.
+    const val REPO = "vrieza/kamen-rider-battride-war-genesis-english-patch"
+    private const val FALLBACK =
+        "https://github.com/$REPO/releases/download/v1.0.0/battride-war-genesis-english-v1.0.0-v102.zip"
+
+    private fun open(url: String): java.net.HttpURLConnection {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "KamenRiderBattrideWarGenesis-Android")
+        return c
+    }
+
+    private fun assetUrl(): String = try {
+        val c = open("https://api.github.com/repos/$REPO/releases/latest")
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        val body = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        val assets = org.json.JSONObject(body).getJSONArray("assets")
+        (0 until assets.length()).map { assets.getJSONObject(it) }
+            .firstOrNull { it.getString("name").endsWith("-v102.zip", ignoreCase = true) }
+            ?.getString("browser_download_url")?.takeIf { it.startsWith("https://github.com/$REPO/") } ?: FALLBACK
+    } catch (_: Exception) { FALLBACK }
+
+    /** Downloads the kit for game 1.02 from vrieza's releases. */
+    fun download(progress: (String) -> Unit): KrEnglishPatch.Kit {
+        val url = assetUrl()
+        progress("Downloading the kit from github.com/$REPO…")
+        val c = open(url)
+        val code = try { c.responseCode } catch (e: Exception) {
+            throw KrEnglishPatchFailure("No connection to GitHub. Check the internet and try again. (${e.message})")
+        }
+        if (code != 200) throw KrEnglishPatchFailure("GitHub answered $code for the kit. Try again later, or pick a kit you downloaded (FROM FILE).")
+        val total = c.contentLengthLong
+        val bytes = java.io.ByteArrayOutputStream()
+        c.inputStream.use { input ->
+            val buf = ByteArray(64 shl 10)
+            var done = 0L; var shown = -1L
+            while (true) {
+                val n = input.read(buf); if (n < 0) break
+                bytes.write(buf, 0, n); done += n
+                if (done > (200L shl 20)) throw KrEnglishPatchFailure("The download is larger than the kit can be.")
+                val mb = done shr 20
+                if (mb != shown) { shown = mb; progress(if (total > 0) "Downloading the kit… $mb / ${total shr 20} MB" else "Downloading the kit… $mb MB") }
+            }
+        }
+        progress("Reading the kit…")
+        return java.io.ByteArrayInputStream(bytes.toByteArray()).use { KrEnglishPatch.readZip(it) }
+    }
+
     /** Reads the kit the player picked: the .zip as downloaded, or manifest.csv inside the extracted folder. */
-    private fun kit(context: Context, uri: Uri): KrEnglishPatch.Kit {
+    fun kit(context: Context, uri: Uri): KrEnglishPatch.Kit {
         val name = displayName(context, uri) ?: ""
         if (name.endsWith(".zip", ignoreCase = true)) {
             return context.contentResolver.openInputStream(uri)?.use { KrEnglishPatch.readZip(it) }
@@ -66,8 +117,7 @@ internal object KrEnglish {
     }
 
     /** Applies the kit to the game the launcher has (the .pkg files, or the game folder with its update folder). */
-    fun install(context: Context, uri: Uri, progress: KrEnglishPatch.Progress): String {
-        val kit = kit(context, uri)
+    fun install(context: Context, kit: KrEnglishPatch.Kit, progress: KrEnglishPatch.Progress): String {
         val prefs = GamePrefs(context)
         val gameDir = prefs.gameDir()?.let(::File) ?: throw KrEnglishPatchFailure("Load the game first (folder or .pkg).")
         val app0 = File(context.filesDir, "bsr_pkg/app0")
@@ -137,14 +187,14 @@ internal fun KrEnglishPatchCard() {
     var installed by remember { mutableStateOf(KrEnglishPatch.installed(KrEnglish.modsDir(context))) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || busy) return@rememberLauncherForActivityResult
+    fun startInstall(getKit: () -> KrEnglishPatch.Kit) {
+        if (busy) return
         busy = true
         status = "Reading the kit…"
         scope.launch {
             val line = withContext(Dispatchers.IO) {
                 runCatching {
-                    KrEnglish.install(context, uri) { done, total, what ->
+                    KrEnglish.install(context, getKit()) { done, total, what ->
                         scope.launch(Dispatchers.Main) { status = "$what ($done/$total)" }
                     }
                 }.fold({ it }, { it.message ?: it.toString() })
@@ -170,21 +220,24 @@ internal fun KrEnglishPatchCard() {
             }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startInstall { KrEnglish.kit(context, uri) }
+    }
     Surface(color = LauncherColors.surface, shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, LauncherColors.gold.copy(alpha = 0.35f))) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("ENGLISH PATCH", color = LauncherColors.gold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(if (installed) "Installed: the game starts in English." else "Not installed: the game is in Japanese.",
                 color = LauncherColors.textPrimary, fontSize = 13.sp)
-            Text("Download the fan English patch kit by vrieza (GitHub: vrieza/kamen-rider-battride-war-genesis-english-patch, " +
-                "the v102 kit), then pick its .zip here (or manifest.csv in its extracted folder). It is applied to your own " +
-                "Japanese 1.02 game, folder or .pkg; nothing else is changed. Translation by vrieza, CC BY-NC-SA 4.0.",
+            Text("DOWNLOAD & INSTALL gets the fan English patch kit by vrieza from its GitHub page " +
+                "(github.com/${KrEnglish.REPO}, the kit for 1.02) and applies it to your own Japanese 1.02 game, " +
+                "folder or .pkg; every file is checked first. No internet? FROM FILE takes a kit you downloaded (its .zip). " +
+                "Translation by vrieza, CC BY-NC-SA 4.0.",
                 color = LauncherColors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(if (busy) "WORKING…" else if (installed) "INSTALL AGAIN" else "INSTALL", primary = true,
+                ActionButton(if (busy) "WORKING…" else if (installed) "DOWNLOAD AGAIN" else "DOWNLOAD & INSTALL", primary = true,
                     modifier = Modifier.weight(1f)) {
-                    if (!busy) picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "text/csv",
-                        "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*"))
+                    startInstall { KrEnglish.download { line -> scope.launch(Dispatchers.Main) { status = line } } }
                 }
                 if (installed) {
                     ActionButton("REMOVE", primary = false, modifier = Modifier.weight(1f)) {
@@ -201,6 +254,11 @@ internal fun KrEnglishPatchCard() {
                     }
                 }
             }
+            if (!busy) Text("FROM FILE: pick a kit you downloaded", color = LauncherColors.gold.copy(alpha = 0.8f), fontSize = 11.sp,
+                modifier = Modifier.clickable {
+                    picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "text/csv",
+                        "text/comma-separated-values", "text/plain", "application/octet-stream", "*/*"))
+                }.padding(vertical = 4.dp))
             status?.let { Text(it, color = LauncherColors.textMuted, fontSize = 12.sp, lineHeight = 16.sp) }
         }
     }

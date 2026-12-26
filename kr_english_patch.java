@@ -340,7 +340,8 @@ public final class KrEnglishPatch {
     }
 
     static void deleteTree(File f) {
-        File[] kids = f.listFiles();
+        // never follow a link into another folder (kr-viewsafe)
+        File[] kids = java.nio.file.Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         //noinspection ResultOfMethodCallIgnored
         f.delete();

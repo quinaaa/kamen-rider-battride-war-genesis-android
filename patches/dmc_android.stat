@@ -63,7 +63,7 @@
  gpu/shadps4/core/libraries/avplayer/avplayer_common.h                                        |    6 +-
  gpu/shadps4/core/libraries/avplayer/avplayer_impl.cpp                                        |   24 +-
  gpu/shadps4/core/libraries/avplayer/avplayer_impl.h                                          |    1 +
- gpu/shadps4/core/libraries/avplayer/avplayer_source.cpp                                      |  166 +++++--
+ gpu/shadps4/core/libraries/avplayer/avplayer_source.cpp                                      |  186 ++++++--
  gpu/shadps4/core/libraries/avplayer/avplayer_source.h                                        |    4 +
  gpu/shadps4/core/libraries/avplayer/avplayer_state.cpp                                       |   11 +-
  gpu/shadps4/core/libraries/avplayer/avplayer_state.h                                         |    1 +
@@ -172,7 +172,8 @@
  src/runtime_kernel.c                                                                         |   61 ++-
  src/runtime_kr.c                                                                             |  436 ++++++++++++++++++
  src/runtime_memory.c                                                                         |   93 +++-
- src/runtime_ngs2.c                                                                           | 1008 ++++++++++++++++++++++++++++++++++++++++++
+ src/runtime_ngs2.c                                                                           | 1055 ++++++++++++++++++++++++++++++++++++++++++++
+ src/runtime_ngs2_kr.c                                                                        |  807 ++++++++++++++++++++++++++++++++++
  src/runtime_pad.c                                                                            |  142 +++++-
  src/runtime_pkgfs.c                                                                          | 2074 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
  src/runtime_re4.c                                                                            |  151 +++++++
@@ -184,6 +185,6 @@
  src/runtime_tr.c                                                                             |  777 ++++++++++++++++++++++++++++++++
  src/runtime_wa.c                                                                             |  497 +++++++++++++++++++++
  tools/android/build_bionic.sh                                                                |   16 +-
- tools/android/device/run-bionic.sh                                                           |  929 ++++++++++++++++++++++++++++++++++++++-
+ tools/android/device/run-bionic.sh                                                           |  938 ++++++++++++++++++++++++++++++++++++++-
  tools/android/runtime/runtime-manifest.bionic.json                                           |    4 +-
- 188 files changed, 27856 insertions(+), 520 deletions(-)
+ 189 files changed, 28739 insertions(+), 520 deletions(-)

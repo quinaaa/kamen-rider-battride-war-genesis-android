@@ -1,0 +1,98 @@
+diff --git a/port/third_party/LibAtrac9/C/src/band_extension.c b/port/third_party/LibAtrac9/C/src/band_extension.c
+index 2847053..078014d 100644
+--- a/port/third_party/LibAtrac9/C/src/band_extension.c
++++ b/port/third_party/LibAtrac9/C/src/band_extension.c
+@@ -23,6 +23,8 @@ static const double BexMode4Multiplier[8];
+ void ApplyBandExtension(Block* block)
+ {
+ 	if (!block->BandExtensionEnabled || !block->HasExtensionData) return;
++	/* kr-port: parameters reused from a rejected frame must not index outside BexGroupInfo. */
++	if (block->QuantizationUnitCount < 13 || block->QuantizationUnitCount > 20) return;
+ 
+ 	for (int i = 0; i < block->ChannelCount; i++)
+ 	{
+diff --git a/port/third_party/LibAtrac9/C/src/decinit.c b/port/third_party/LibAtrac9/C/src/decinit.c
+index 2424985..0d29d5b 100644
+--- a/port/third_party/LibAtrac9/C/src/decinit.c
++++ b/port/third_party/LibAtrac9/C/src/decinit.c
+@@ -75,6 +75,15 @@ static At9Status ReadConfigData(ConfigData* config)
+ 	return ERR_SUCCESS;
+ }
+ 
++/* kr-port: starts a new sound with the same configuration: the frame state (place in the
++ * superframe, reused band parameters, IMDCT overlap) is cleared; the shared tables stay. */
++At9Status ResetDecoder(Atrac9Handle* handle)
++{
++	if (!handle->Initialized) return ERR_NOT_IMPLEMENTED;
++	memset(&handle->Frame, 0, sizeof(handle->Frame));
++	return InitFrame(handle);
++}
++
+ static At9Status InitFrame(Atrac9Handle* handle)
+ {
+ 	const int blockCount = handle->Config.ChannelConfig.BlockCount;
+diff --git a/port/third_party/LibAtrac9/C/src/decinit.h b/port/third_party/LibAtrac9/C/src/decinit.h
+index 89e4044..ca8f4a0 100644
+--- a/port/third_party/LibAtrac9/C/src/decinit.h
++++ b/port/third_party/LibAtrac9/C/src/decinit.h
+@@ -3,4 +3,5 @@
+ #include "error_codes.h"
+ #include "structures.h"
+ 
++At9Status ResetDecoder(Atrac9Handle* handle); /* kr-port */
+ At9Status InitDecoder(Atrac9Handle* handle, unsigned char * configData, int wlength);
+diff --git a/port/third_party/LibAtrac9/C/src/libatrac9.c b/port/third_party/LibAtrac9/C/src/libatrac9.c
+index 6434cb5..9f2f49a 100644
+--- a/port/third_party/LibAtrac9/C/src/libatrac9.c
++++ b/port/third_party/LibAtrac9/C/src/libatrac9.c
+@@ -20,6 +20,11 @@ int Atrac9InitDecoder(void* handle, unsigned char * pConfigData)
+ 	return InitDecoder(handle, pConfigData, 16);
+ }
+ 
++int Atrac9ResetDecoder(void* handle) /* kr-port */
++{
++	return ResetDecoder(handle);
++}
++
+ int Atrac9Decode(void* handle, const unsigned char *pAtrac9Buffer, short *pPcmBuffer, int *pNBytesUsed)
+ {
+ 	return Decode(handle, pAtrac9Buffer, (unsigned char*)pPcmBuffer, pNBytesUsed);
+diff --git a/port/third_party/LibAtrac9/C/src/libatrac9.h b/port/third_party/LibAtrac9/C/src/libatrac9.h
+index 127a840..3268a27 100644
+--- a/port/third_party/LibAtrac9/C/src/libatrac9.h
++++ b/port/third_party/LibAtrac9/C/src/libatrac9.h
+@@ -30,6 +30,7 @@ DLLEXPORT void* Atrac9GetHandle(void);
+ DLLEXPORT void Atrac9ReleaseHandle(void* handle);
+ 
+ DLLEXPORT int Atrac9InitDecoder(void* handle, unsigned char *pConfigData);
++DLLEXPORT int Atrac9ResetDecoder(void* handle); /* kr-port: new sound, same config */
+ DLLEXPORT int Atrac9Decode(void* handle, const unsigned char *pAtrac9Buffer, short *pPcmBuffer, int *pNBytesUsed);
+ 
+ DLLEXPORT int Atrac9GetCodecInfo(void* handle, Atrac9CodecInfo *pCodecInfo);
+diff --git a/port/third_party/LibAtrac9/C/src/unpack.c b/port/third_party/LibAtrac9/C/src/unpack.c
+index 8b66e49..2c0c14d 100644
+--- a/port/third_party/LibAtrac9/C/src/unpack.c
++++ b/port/third_party/LibAtrac9/C/src/unpack.c
+@@ -148,6 +148,13 @@ static At9Status ReadBandParams(Block* block, BitReaderCxt* br)
+ 			return ERR_UNPACK_BAND_PARAMS_INVALID;
+ 		}
+ 
++		/* kr-port: band extension indexes BexGroupInfo[QuantizationUnitCount - 13] (8 entries);
++		 * a corrupt or misaligned frame read outside it and crashed the host. */
++		if (block->QuantizationUnitCount < 13 || block->QuantizationUnitCount > 20)
++		{
++			return ERR_UNPACK_BAND_PARAMS_INVALID;
++		}
++
+ 		block->ExtensionUnit = BandToQuantUnitCount[block->ExtensionBand];
+ 	}
+ 	else
+@@ -248,6 +255,8 @@ static At9Status ReadExtensionParams(Block* block, BitReaderCxt* br)
+ 	int bexBand = 0;
+ 	if (block->BandExtensionEnabled)
+ 	{
++		/* kr-port: see ReadBandParams */
++		if (block->QuantizationUnitCount < 13 || block->QuantizationUnitCount > 20) return ERR_UNPACK_BAND_PARAMS_INVALID;
+ 		bexBand = BexGroupInfo[block->QuantizationUnitCount - 13].BandCount;
+ 		if (block->BlockType == Stereo)
+ 		{

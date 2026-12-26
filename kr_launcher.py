@@ -652,3 +652,52 @@ def _kr_english_prepare(t):
 
 _kr_edit(_java / 'data/Gow3Prepare.kt', _kr_english_prepare)
 print('Launcher: ENGLISH PATCH card on the Patch tab, the fan kit applied to your own game (kr-english)')
+
+
+# kr-viewsafe (2026-12-25): kr_mods_view holds links to the game's folders. Kotlin's deleteRecursively follows
+# links into folders, so a second launch emptied the linked game folders (files/bsr_pkg/app0, or the game folder
+# itself) before deleting the links. The view is now removed without following links.
+def _kr_viewsafe(t):
+    if 'kr-viewsafe' in t:
+        return t
+    t = _kr_once(t, '        view.deleteRecursively(); view.mkdirs()\n',
+                 '        krDeleteNoFollow(view); view.mkdirs() // kr-viewsafe\n', 'Gow3Prepare view delete')
+    return _kr_once(t, '    /** kr-mods: links to the game\'s files with the mods\' eboot.bin, for the boot image (app storage). */\n',
+                    '    /** kr-viewsafe: deletes a folder, removing links themselves and never what they point to. */\n'
+                    '    private fun krDeleteNoFollow(file: File) {\n'
+                    '        val link = java.nio.file.Files.isSymbolicLink(file.toPath())\n'
+                    '        if (!link && file.isDirectory) file.listFiles()?.forEach { krDeleteNoFollow(it) }\n'
+                    '        file.delete()\n'
+                    '    }\n'
+                    '    /** kr-mods: links to the game\'s files with the mods\' eboot.bin, for the boot image (app storage). */\n',
+                    'Gow3Prepare no-follow delete')
+
+
+_kr_edit(_java / 'data/Gow3Prepare.kt', _kr_viewsafe)
+print('Launcher: mods view removed without following its links (kr-viewsafe)')
+
+
+# kr-update (2026-12-25): an UPDATE card on About. A release build asks this port's GitHub releases for the latest
+# version each time About opens; a newer one is downloaded and Android's installer opened. kr_update_card.kt.
+if not (here / 'kr_update_card.kt').is_file():
+    sys.exit(f'STOP: missing {here / "kr_update_card.kt"}')
+_sh.copyfile(here / 'kr_update_card.kt', _java / 'feature/about/KrUpdateCard_kr.kt')
+# kr-update-quina: the release a build is made after: KR_BASE (to test), DW8_VERSION, else the newest kr_release_v*.md
+import os, re as _re
+_vers = [tuple(map(int, m.group(1).split('.'))) for f in here.glob('kr_release_v*.md')
+         if (m := _re.fullmatch(r'kr_release_v(\d+(?:\.\d+)+)\.md', f.name))]
+_base = os.environ.get('KR_BASE') or os.environ.get('DW8_VERSION') or ('.'.join(map(str, max(_vers))) if _vers else '')
+(_java / 'feature/about/KrBuild_kr.kt').write_text(
+    'package com.gow3.android.feature.about\n\n// kr-update-quina: written by kr_launcher.py\n'
+    f'internal object KrBuild {{ const val BASE = "{_base}" }}\n', encoding='utf-8')
+print(f'Launcher: personal builds know they are from v{_base or "?"} (kr-update-quina)')
+_kr_edit(_java / 'feature/about/AboutScreen.kt', lambda t: t if 'KrUpdateCard()' in t else _kr_once(t,
+         '        BsrAboutCard() // bsr-android-about: version and credits instead of GitHub\n',
+         '        BsrAboutCard() // bsr-android-about: version and credits instead of GitHub\n'
+         '        KrUpdateCard() // kr-update\n', 'AboutScreen update card'))
+_kr_edit(_app / 'AndroidManifest.xml', lambda t: t if 'REQUEST_INSTALL_PACKAGES' in t else _kr_once(t,
+         '    <uses-permission android:name="android.permission.INTERNET" />\n',
+         '    <uses-permission android:name="android.permission.INTERNET" />\n'
+         '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /> <!-- kr-update -->\n',
+         'manifest install permission'))
+print('Launcher: UPDATE card on About: finds a new release on GitHub, downloads and installs it (kr-update)')

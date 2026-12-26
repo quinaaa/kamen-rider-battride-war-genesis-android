@@ -1503,6 +1503,13 @@ def main():
     old_kernel(ROOT / 'cpu/guest_cpu_fex.cpp', ROOT / 'src/runtime_memory.c') # wo3u-android-oldkernel
     perf2(ROOT / 'tools/android/device/run-bionic.sh') # wo3u-android-perf2
     yield0(ROOT / 'tools/android/device/run-bionic.sh') # wo3u-android-yield0
+    avsync(ROOT / 'gpu/shadps4/core/libraries/avplayer/avplayer_source.cpp') # wo3u-android-avsync
+    ngs2play(ROOT / 'src/runtime_ngs2.c') # kr-android-ngs2play
+    at9bad(ROOT / 'src/runtime_ngs2.c') # kr-android-at9bad
+    at9wait(ROOT / 'src/runtime_ngs2.c') # kr-android-at9wait
+    ngs2part(ROOT / 'src/runtime_ngs2.c') # kr-android-ngs2part
+    ngs2part2(ROOT / 'src/runtime_ngs2.c') # kr-android-ngs2part2
+    ngs2port(ROOT / 'src') # kr-android-ngs2port
 
 
 # dw8-android-perf (2026-12-16): Basara's, DMC4 SE's and Resident Evil Origins' settings for Dynasty Warriors 8 XL.
@@ -4690,6 +4697,268 @@ def yield0(run_bionic):
         return
     write(run_bionic, replace_once(text, YIELD0_OLD, YIELD0_NEW, 'run-bionic.sh WO3U yield sleep 0'), crlf)
     print('run-bionic.sh: WO3U without the yield sleep (wo3u-android-yield0)')
+
+
+# wo3u-android-avsync (2026-12-25, Samsung Xclipse, a story movie: the subtitles did not match the picture): once a
+# second while a movie plays, the log tells the wall time since the movie started, the player's clock (CurrentTime),
+# the last video and audio timestamps handed to the game and the audio the game has taken in that time. Which of them
+# runs away from the wall time shows where the picture and the voice part.
+AVSYNC_HELPER_ANCHOR = 'bool AvPlayerSource::GetVideoData(AvPlayerFrameInfoEx& video_info) {\n'
+AVSYNC_HELPER = (
+    '// wo3u-android-avsync: movie timing, once a second\n'
+    'static double g_avsync_audio_ms = 0; static u64 g_avsync_audio_ts = 0;\n'
+    'static void AvSyncLog(const std::optional<std::chrono::high_resolution_clock::time_point>& start, u64 clock, u64 video_ts,\n'
+    '                      size_t vq, size_t aq) {\n'
+    '    using namespace std::chrono;\n'
+    '    static high_resolution_clock::time_point s_start{}, s_last{};\n'
+    '    if (!start) return;\n'
+    '    const auto now = high_resolution_clock::now();\n'
+    '    if (*start != s_start) { s_start = *start; s_last = now; g_avsync_audio_ms = 0; }\n'
+    '    if (now - s_last < seconds(1)) return;\n'
+    '    s_last = now;\n'
+    '    std::fprintf(stderr, "AvPlayer sync: wall %lld ms, clock %llu, video %llu, audio %llu, audio taken %.0f ms, queued %zu video %zu audio\\n",\n'
+    '        (long long)duration_cast<milliseconds>(now - s_start).count(), (unsigned long long)clock,\n'
+    '        (unsigned long long)video_ts, (unsigned long long)g_avsync_audio_ts, g_avsync_audio_ms, vq, aq);\n'
+    '}\n\n')
+AVSYNC_VIDEO_OLD = '    m_current_video_frame = std::move(frame);\n    if (paused_frame) {\n'
+AVSYNC_VIDEO_NEW = ('    AvSyncLog(m_start_time, current_time, u64(frame->info.timestamp), m_video_frames.Size(), m_audio_frames.Size()); // wo3u-android-avsync\n'
+                    + AVSYNC_VIDEO_OLD)
+AVSYNC_AUDIO_OLD = '    m_last_audio_ts = frame->info.timestamp;\n'
+AVSYNC_AUDIO_NEW = (AVSYNC_AUDIO_OLD +
+    '    { const auto& a = frame->info.details.audio; // wo3u-android-avsync: audio taken by the game\n'
+    '      if (a.sample_rate && a.channel_count) g_avsync_audio_ms += double(a.size) * 1000.0 / (double(a.sample_rate) * a.channel_count * 2);\n'
+    '      g_avsync_audio_ts = u64(frame->info.timestamp); }\n')
+
+
+def avsync(path):
+    text, crlf = read(path)
+    if 'wo3u-android-avsync' in text:
+        print('avplayer_source.cpp (movie timing log): already patched')
+        return
+    text = replace_once(text, AVSYNC_HELPER_ANCHOR, AVSYNC_HELPER + AVSYNC_HELPER_ANCHOR, 'avsync helper')
+    text = replace_once(text, AVSYNC_VIDEO_OLD, AVSYNC_VIDEO_NEW, 'avsync video')
+    text = replace_once(text, AVSYNC_AUDIO_OLD, AVSYNC_AUDIO_NEW, 'avsync audio')
+    write(path, text, crlf)
+    print('avplayer_source.cpp: movie timing in the log, once a second (wo3u-android-avsync)')
+
+
+# kr-android-ngs2play (2026-12-25, KR: no cursor sounds in the menus, the PC port by robertoqimin has them): a play
+# event on a sampler voice that already held new blocks kept the old sound's ATRAC9 decoder and its place in the
+# stream (data ended, samples left, a part superframe), so the new sound was taken as the rest of the old one: its
+# frames were misaligned, every decode failed and the voice waited ~2 s, then skipped them (short sounds silent). A
+# play now starts the decoder afresh, as the PC port does (its "reset decoder per sound"). Decode errors go to the
+# log (the first 30).
+NGS2PLAY_OLD = ('        v->stopped = 0; v->paused = 0; v->ended = 0;\n'
+                '        if (rack_kind(v->rack->id) == 0) {\n'
+                '            v->primed = 0; v->frac = 0; v->block_started = 0; v->decoded = 0; v->stall = 0; v->consumed = 0;\n'
+                '            if (!v->count) { v->data_ended = 0; v->carry_len = 0; v->sf_active = 0; v->samples_left = 0; }\n')
+NGS2PLAY_V1 = ('            /* kr-android-ngs2play: a play is a new sound: no decoder state or stream place from the last one */\n'
+               '            if (v->at9) { Atrac9ReleaseHandle(v->at9); v->at9 = NULL; }\n'
+               '            v->data_ended = 0; v->carry_len = 0; v->sf_active = 0; v->samples_left = 0; v->skip_left = 0;\n'
+               '            v->frames_in_superframe = 0; v->pcm_count = v->pcm_pos = 0; v->at9_stream = 0;\n')
+# ngs2play2: only a voice that is not playing (a new sound) starts afresh; a play sent again to a playing stream keeps
+# its place (the first version cut streams: their superframes go on across blocks, PC run 2026-12-25: decode errors
+# every frame on a stream voice, heard as noise). KR_NGS2PLAY=0: as before.
+NGS2PLAY_NEW = ('        int kr_fresh = !(v->flags & NGS2_FLAG_PLAYING) || v->ended; /* kr-android-ngs2play2 */\n'
+                '        v->stopped = 0; v->paused = 0; v->ended = 0;\n'
+                '        if (rack_kind(v->rack->id) == 0) {\n'
+                '            static int kr_on = -1;\n'
+                '            if (kr_on < 0) { const char *e = getenv("KR_NGS2PLAY"); kr_on = !(e && *e == \'0\'); }\n'
+                '            v->primed = 0; v->frac = 0; v->block_started = 0; v->decoded = 0; v->stall = 0; v->consumed = 0;\n'
+                '            if (kr_on && kr_fresh) { /* a new sound: no decoder state or stream place from the last one */\n'
+                '                if (v->at9) { Atrac9ReleaseHandle(v->at9); v->at9 = NULL; }\n'
+                '                v->data_ended = 0; v->carry_len = 0; v->sf_active = 0; v->samples_left = 0; v->skip_left = 0;\n'
+                '                v->frames_in_superframe = 0; v->pcm_count = v->pcm_pos = 0; v->at9_stream = 0;\n'
+                '            } else if (!v->count) { v->data_ended = 0; v->carry_len = 0; v->sf_active = 0; v->samples_left = 0; }\n')
+NGS2ERR_OLD = ('            if (v->stall == 0)\n'
+               '                TRACE(v, "ATRAC9 decode error at byte %td of the block (%llu samples decoded): waiting",\n')
+NGS2ERR_NEW = ('            { static int errs; if (v->stall == 0 && ++errs <= 30) /* kr-android-ngs2play */\n'
+               '                printf("Ngs2: ATRAC9 decode error (voice %u, %llu samples decoded, block %u B)\\n",\n'
+               '                       v->index, (unsigned long long)v->decoded, b->size); }\n'
+               + NGS2ERR_OLD)
+
+
+def ngs2play(path):
+    text, crlf = read(path)
+    if 'kr-android-ngs2play2' in text:
+        print('runtime_ngs2.c (a new sound starts the decoder afresh): already patched')
+        return
+    if 'kr-android-ngs2play: a play is a new sound' in text:          # the first version: back to the original
+        v1_old = NGS2PLAY_OLD.replace('            if (!v->count) { v->data_ended = 0; v->carry_len = 0; v->sf_active = 0; v->samples_left = 0; }\n', NGS2PLAY_V1)
+        text = replace_once(text, v1_old, NGS2PLAY_OLD, 'ngs2 play v1 undo')
+    text = replace_once(text, NGS2PLAY_OLD, NGS2PLAY_NEW, 'ngs2 play reset')
+    if 'ATRAC9 decode error (voice %u' not in text:
+        text = replace_once(text, NGS2ERR_OLD, NGS2ERR_NEW, 'ngs2 decode error log')
+    write(path, text, crlf)
+    print('src/runtime_ngs2.c: a new sound starts the ATRAC9 decoder afresh, decode errors logged (kr-android-ngs2play2)')
+
+
+# kr-android-at9bad (2026-12-26, KR on the PC, recorded with GOW3_AUDIO_DUMP: port 8, the music, played ONE 256-sample
+# grain of noise 2141 times in a row, 49.48-60.90 s): a stream superframe whose first frame decoded (noise: the data
+# was not aligned) and whose second failed was decoded again from its start on every render: the noise frame again,
+# and the "wait up to 2 s" count started over with each frame that decoded, so it never ended. A superframe that
+# fails after some of its frames decoded is now corrupt, not late data: it is skipped; after 3 in a row the stream
+# piece ends (the game sends the next). The blocks' flags are traced too (DMC4_NGS2_LOG=2).
+AT9BAD_FIELD_OLD = '    uint32_t stall;                    /* renders spent waiting for stream data */\n'
+AT9BAD_FIELD_NEW = AT9BAD_FIELD_OLD + '    uint32_t kr_bad_sf;                /* kr-android-at9bad: corrupt superframes in a row */\n'
+AT9BAD_RESET_OLD = '    v->at9_stream = 0; /* reo-android-at9loop */\n}\n'
+AT9BAD_RESET_NEW = '    v->at9_stream = 0; /* reo-android-at9loop */\n    v->kr_bad_sf = 0; /* kr-android-at9bad */\n}\n'
+AT9BAD_ERR_OLD = ('            Atrac9ReleaseHandle(v->at9); v->at9 = NULL;\n'
+                  '            v->sf_off = 0; v->frames_in_superframe = 0;\n'
+                  '            if (++v->stall > 400) {')
+AT9BAD_ERR_NEW = ('            if (v->frames_in_superframe) { /* kr-android-at9bad: frames of it decoded, then an error: corrupt */\n'
+                  '                static int told;\n'
+                  '                if (++told <= 30) printf("Ngs2: corrupt ATRAC9 superframe skipped (voice %u, after frame %u, %u in a row)\\n",\n'
+                  '                                         v->index, v->frames_in_superframe, v->kr_bad_sf + 1);\n'
+                  '                Atrac9ReleaseHandle(v->at9); v->at9 = NULL;\n'
+                  '                v->sf_off = 0; v->frames_in_superframe = 0; v->stall = 0; v->sf_active = 0;\n'
+                  '                if (v->sf_in_carry) v->carry_len = 0; else v->cursor = v->superframe + sf_size;\n'
+                  '                if (++v->kr_bad_sf >= 3) { v->kr_bad_sf = 0; v->data_ended = 0; v->pcm_count = v->pcm_pos = 0; return 0; }\n'
+                  '                return -1;\n'
+                  '            }\n'
+                  + AT9BAD_ERR_OLD)
+AT9BAD_OK_OLD = ('        if (++v->frames_in_superframe == (uint32_t)v->at9_info.framesInSuperframe) {\n'
+                 '            v->frames_in_superframe = 0; v->sf_active = 0;\n')
+AT9BAD_OK_NEW = ('        if (++v->frames_in_superframe == (uint32_t)v->at9_info.framesInSuperframe) {\n'
+                 '            v->frames_in_superframe = 0; v->sf_active = 0; v->kr_bad_sf = 0; /* kr-android-at9bad */\n')
+AT9BAD_FLAGS_OLD = '        if (kind == 0 && data && blocks) add_blocks(v, data, count, blocks);\n'
+AT9BAD_FLAGS_NEW = ('        if (kind == 0) { uint32_t kr_bf; memcpy(&kr_bf, p + 16, 4); TRACE(v, "blocks flags %#x (count %u)", kr_bf, count); } /* kr-android-at9bad */\n'
+                    + AT9BAD_FLAGS_OLD)
+
+
+def at9bad(path):
+    text, crlf = read(path)
+    if 'kr-android-at9bad' in text:
+        print('runtime_ngs2.c (corrupt ATRAC9 superframes skipped): already patched')
+        return
+    for old, new, what in ((AT9BAD_FIELD_OLD, AT9BAD_FIELD_NEW, 'at9bad field'), (AT9BAD_RESET_OLD, AT9BAD_RESET_NEW, 'at9bad reset'),
+                           (AT9BAD_ERR_OLD, AT9BAD_ERR_NEW, 'at9bad error'), (AT9BAD_OK_OLD, AT9BAD_OK_NEW, 'at9bad ok'),
+                           (AT9BAD_FLAGS_OLD, AT9BAD_FLAGS_NEW, 'at9bad flags')):
+        text = replace_once(text, old, new, what)
+    write(path, text, crlf)
+    print('src/runtime_ngs2.c: a corrupt ATRAC9 superframe is skipped, not decoded again forever (kr-android-at9bad)')
+
+
+# kr-android-at9wait (2026-12-26, KR on the PC with DMC4_NGS2_LOG=2): at every loop of a menu track the game started the
+# voice again on the stream piece after the loop end (not aligned): the decode error was taken for data the game was
+# still reading and waited 400 renders (2.14 s of silence, every 13.57 s) before skipping it; no such wait ever
+# decoded afterwards (7 of 7 skipped). GOW3_NGS2_AT9_WAIT sets the renders to wait (default 400; Kamen Rider 0).
+AT9WAIT_OLD = '            if (++v->stall > 400) {                   /* ~2 s: really broken, skip the superframe */\n'
+AT9WAIT_NEW = ('            static int kr_wait = -1; /* kr-android-at9wait */\n'
+               '            if (kr_wait < 0) { const char *e = getenv("GOW3_NGS2_AT9_WAIT"); kr_wait = e && *e ? atoi(e) : 400; if (kr_wait < 0) kr_wait = 0; }\n'
+               '            if (++v->stall > (uint32_t)kr_wait) {     /* ~2 s by default: really broken, skip the superframe */\n')
+
+
+def at9wait(path):
+    text, crlf = read(path)
+    if 'kr-android-at9wait' in text:
+        print('runtime_ngs2.c (GOW3_NGS2_AT9_WAIT): already patched')
+        return
+    text = replace_once(text, AT9WAIT_OLD, AT9WAIT_NEW, 'at9 wait')
+    write(path, text, crlf)
+    print('src/runtime_ngs2.c: the wait after an ATRAC9 decode error from GOW3_NGS2_AT9_WAIT (kr-android-at9wait)')
+
+
+# kr-android-ngs2part (2026-12-26, KR on the PC, DMC4_NGS2_LOG=3 and GOW3_AUDIO_DUMP): the music voice's matrix has 8
+# levels for 2 inputs (2 in x 4 out: L to out 0 at 0.15, R to out 1 at 0.15) into an 8-channel mastering voice. Only a
+# matrix of the destination's size or larger was applied, so this one was left out and the music went in at 1.0 (its
+# port 8 peaks at 1.0), while the menu cursor sound (1 x 8 levels, 0.29) was applied: the music ~16 dB over the game's
+# own balance, the menu sounds lost under it. A matrix for fewer outputs now feeds those outputs (as the PC port by
+# robertoqimin does). GOW3_NGS2_MATRIX_PARTIAL=1 (Kamen Rider) turns it on.
+NGS2PART_OLD = '    if (matrix && (levels == src_ch * dst_ch || /* bsr-android-ngs2matrix */\n'
+NGS2PART_NEW = ('    { /* kr-android-ngs2part: a matrix for fewer outputs than the destination has feeds those outputs */\n'
+                '        static int part = -1;\n'
+                '        if (part < 0) { const char *e = getenv("GOW3_NGS2_MATRIX_PARTIAL"); part = e && *e == \'1\'; }\n'
+                '        if (part && matrix && src_ch && levels % src_ch == 0 && levels / src_ch < dst_ch && levels != src_ch * dst_ch) {\n'
+                '            const uint32_t outs = levels / src_ch;\n'
+                '            for (uint32_t f = 0; f < frames; ++f)\n'
+                '                for (uint32_t i = 0; i < src_ch; ++i) {\n'
+                '                    float s = src[f * src_ch + i] * volume;\n'
+                '                    for (uint32_t o = 0; o < outs; ++o) dest->input[f * dst_ch + o] += s * matrix[o * src_ch + i];\n'
+                '                }\n'
+                '            return;\n'
+                '        }\n'
+                '    }\n'
+                + NGS2PART_OLD)
+
+
+def ngs2part(path):
+    text, crlf = read(path)
+    if 'kr-android-ngs2part' in text:
+        print('runtime_ngs2.c (matrices for fewer outputs): already patched')
+        return
+    text = replace_once(text, NGS2PART_OLD, NGS2PART_NEW, 'ngs2 partial matrix')
+    write(path, text, crlf)
+    print('src/runtime_ngs2.c: a matrix for fewer outputs feeds them, GOW3_NGS2_MATRIX_PARTIAL=1 (kr-android-ngs2part)')
+
+
+# kr-android-ngs2part2 (2026-12-26, KR on the PC: the music soft for a few seconds, then loud again): a voice set up again
+# (each loop of a track) had its ports' matrix choice cleared (-1); the game sends the patch to the mastering voice
+# again but not the port's matrix, so from the first loop on the music went in without its 0.15 matrix. The levels are
+# still kept: a port with no matrix chosen uses matrix 0 when it has levels (as the PC port by robertoqimin does, its
+# port matrix starts at 0). With GOW3_NGS2_MATRIX_PARTIAL=1. The port matrix choice is traced too (DMC4_NGS2_LOG=2).
+NGS2PART2_OLD = '        int32_t m = v->ports[p].matrix;\n'
+NGS2PART2_NEW = ('        int32_t m = v->ports[p].matrix;\n'
+                 '        { static int part = -1; /* kr-android-ngs2part2: no matrix chosen: matrix 0 if it has levels */\n'
+                 '          if (part < 0) { const char *e = getenv("GOW3_NGS2_MATRIX_PARTIAL"); part = e && *e == \'1\'; }\n'
+                 '          if (part && m < 0 && v->matrix_levels[0]) m = 0; }\n')
+NGS2PART2_TRACE_OLD = '        if (port < NGS2_MAX_PORTS) v->ports[port].matrix = id;\n'
+NGS2PART2_TRACE_NEW = NGS2PART2_TRACE_OLD + '        TRACE(v, "port %u matrix %d", port, id); /* kr-android-ngs2part2 */\n'
+
+
+def ngs2part2(path):
+    text, crlf = read(path)
+    if 'kr-android-ngs2part2' in text:
+        print('runtime_ngs2.c (matrix 0 when none is chosen): already patched')
+        return
+    text = replace_once(text, NGS2PART2_OLD, NGS2PART2_NEW, 'ngs2 matrix 0')
+    text = replace_once(text, NGS2PART2_TRACE_OLD, NGS2PART2_TRACE_NEW, 'ngs2 port matrix trace')
+    write(path, text, crlf)
+    print('src/runtime_ngs2.c: a port with no matrix chosen uses matrix 0 (kr-android-ngs2part2)')
+
+
+# kr-android-ngs2port (2026-12-26): Kamen Rider plays its sound through the Ngs2 mixer of the KR PC port by robertoqimin
+# (https://github.com/robertoqimin/battride-war-sousei-port, port/src/runtime_ngs2.c, GPL-2.0-or-later): its sound on
+# the PC was right (menu sounds, music level, loops) where ours was not. kr_ngs2_port.c -> src/runtime_ngs2_kr.c (only its
+# resolver changed: symbol names); kr_ngs2_libatrac9.diff: its LibAtrac9 changes (Atrac9ResetDecoder, bounds); our
+# runtime_ngs2_resolve hands Ngs2 to it when KR_NGS2_PORT=1 (kr_android_run.sh, run-bionic for CUSA02716).
+NGS2PORT_OLD = 'uintptr_t runtime_ngs2_resolve(const char *name) {\n    static int enabled = -1;\n'
+NGS2PORT_NEW = ('uintptr_t runtime_ngs2_kr_resolve(const char *name); /* kr-android-ngs2port: runtime_ngs2_kr.c */\n'
+                'uintptr_t runtime_ngs2_resolve(const char *name) {\n'
+                '    { static int kr = -1; /* kr-android-ngs2port: KR_NGS2_PORT=1, the KR PC port\'s mixer */\n'
+                '      if (kr < 0) { const char *e = getenv("KR_NGS2_PORT"); kr = e && *e == \'1\';\n'
+                '                    if (kr) printf("Runtime: Ngs2 from the Kamen Rider PC port by robertoqimin (KR_NGS2_PORT=1)\\n"); }\n'
+                '      if (kr) return runtime_ngs2_kr_resolve(name); }\n'
+                '    static int enabled = -1;\n')
+
+
+def ngs2port(src):
+    here = Path(__file__).resolve().parent
+    port, diff = here / 'kr_ngs2_port.c', here / 'kr_ngs2_libatrac9.diff'
+    if not port.is_file() or not diff.is_file():
+        sys.exit(f'STOP: {port} or {diff} missing')
+    target = src / 'runtime_ngs2_kr.c'
+    if not target.exists() or target.read_text(encoding='utf-8') != port.read_text(encoding='utf-8'):
+        target.write_text(port.read_text(encoding='utf-8'), encoding='utf-8')
+        print('src/runtime_ngs2_kr.c: written (the KR PC port\'s Ngs2, kr-android-ngs2port)')
+    else:
+        print('src/runtime_ngs2_kr.c: up to date')
+    lib = ROOT / 'third_party/LibAtrac9/C/src/libatrac9.h'
+    if 'Atrac9ResetDecoder' in lib.read_text(encoding='utf-8'):
+        print('third_party/LibAtrac9 (Atrac9ResetDecoder): already patched')
+    else:
+        import subprocess
+        r = subprocess.run(['patch', '-p2', '--forward', '-i', str(diff)], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit('STOP: LibAtrac9 patch failed:\n' + r.stdout + r.stderr)
+        print('third_party/LibAtrac9: Atrac9ResetDecoder, QuantizationUnitCount bounds (kr-android-ngs2port)')
+    path = src / 'runtime_ngs2.c'
+    text, crlf = read(path)
+    if 'kr-android-ngs2port' in text:
+        print('runtime_ngs2.c (KR_NGS2_PORT): already patched')
+        return
+    write(path, replace_once(text, NGS2PORT_OLD, NGS2PORT_NEW, 'ngs2 port resolver'), crlf)
+    print('src/runtime_ngs2.c: KR_NGS2_PORT=1 hands Ngs2 to runtime_ngs2_kr.c (kr-android-ngs2port)')
 
 
 if __name__ == '__main__':

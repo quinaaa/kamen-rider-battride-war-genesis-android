@@ -51,6 +51,15 @@ export DMC4_SFX_GAIN=${DMC4_SFX_GAIN:-1.0} DMC4_BGM_GAIN=${DMC4_BGM_GAIN:-1.0}
 # kr-pad (2026-12-23): the menu's cursor sounds are made for the controller's speaker (the 1-channel Ngs2 buffer,
 # audio port 17): played through the speakers too (no doubled sounds heard). DMC4_PAD_GAIN=0: silent again.
 export DMC4_PAD_GAIN=${DMC4_PAD_GAIN:-1.0}
+# kr-android-at9wait (2026-12-26): a stream piece that does not decode is skipped at once, not after a 2 s wait
+# (the silence at every loop of a track). GOW3_NGS2_AT9_WAIT=400: the old wait.
+export GOW3_NGS2_AT9_WAIT=${GOW3_NGS2_AT9_WAIT:-0}
+# kr-android-ngs2part (2026-12-26): the music's 2 x 4 matrix into the 8-channel mastering voice is applied (it was left
+# out: the music at 1.0 instead of 0.15, ~16 dB over the menu sounds). GOW3_NGS2_MATRIX_PARTIAL=0: as before.
+export GOW3_NGS2_MATRIX_PARTIAL=${GOW3_NGS2_MATRIX_PARTIAL:-1}
+# kr-android-ngs2port (2026-12-26): the sound through the Ngs2 mixer of the KR PC port by robertoqimin
+# (src/runtime_ngs2_kr.c, from kr_ngs2_port.c). KR_NGS2_PORT=0: our mixer.
+export KR_NGS2_PORT=${KR_NGS2_PORT:-1}
 # kr-lfe (2026-12-23): more of the LFE channel in left/right (the bass was there at 0.5, but weak).
 export GOW3_LFE_FOLD=${GOW3_LFE_FOLD:-0.8}
 export GOW3_TOGGLE_FILE=$out/toggles.txt

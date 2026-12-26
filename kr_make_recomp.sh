@@ -113,6 +113,13 @@ sites += [0x5158ee]
 # from the hit function 0x5134c0's own frame (return 0x513d95, rbp-0x50), which its recompiled form does not keep as the
 # game does; it runs under FEX too.
 sites += [0x513d90]
+# kr-recomp-bridge2 (2026-12-25, tester Xiaomi SM8150, twice at the same place in battle): native code jumped into the
+# body of 0x27cd70 (0x27ce2f), then the code entered at 0x26c3a0 never returned to the bridge and the module crashed
+# (signal 11, stopped 139). These functions run under FEX.
+sites += [0x27cd70, 0x27ce2f, 0x26c3a0, 0x2689c0]
+# kr-recomp-bridge3 (2026-12-25, tester Xiaomi SM8735, after loading a save): 0x1e6540 jumped into its own body
+# (0x1e6709, run under FEX as an escape), then the module faulted (signal 11, address 0x37aa11228a0b4700).
+sites += [0x1e6540, 0x1e6709]
 for m in re.finditer(r'<Line Type="(\w+)" Address="0x([0-9a-fA-F]+)" Value="(?:0x)?([0-9a-fA-F]+)"', open(sys.argv[2]).read()):
     addr, size = int(m.group(2), 16), max(1, len(m.group(3)) // 2)
     sites.extend(range(addr, addr + size))
@@ -121,10 +128,40 @@ for a in sites:
     i = bisect.bisect_right(starts, a) - 1
     if i >= 0 and a < funcs[i][1]:
         hit.add(funcs[i][0])
+# kr-recomp-auto (2026-12-25): every 139 the recomp module had so far was the same kind: recompiled code went into the
+# MIDDLE of another function (0x3260d7 in 0x3256f0, 0x27ce2f in 0x27cd70), which the bridge cannot enter with the
+# right frame. All such pairs are found here from the lift's own manifest: a function whose tail jump lands inside
+# another function's body (not at its start), and that other function, both run under FEX. KR_RECOMP_AUTO=0: off.
+import os
+auto, mids = set(), set()
+if os.environ.get('KR_RECOMP_AUTO', '1') != '0':
+    startset = set(starts)
+    for j in map(json.loads, open(sys.argv[1])):
+        f = int(j['off'], 16)
+        for tj in j.get('tail_jumps') or []:
+            tgt = int(str(tj), 16) if isinstance(tj, str) else int(tj)
+            if tgt in startset:
+                continue
+            i = bisect.bisect_right(starts, tgt) - 1
+            if i >= 0 and tgt < funcs[i][1] and funcs[i][0] != f:
+                auto.add(f); auto.add(funcs[i][0]); mids.add(tgt)
+        if j.get('nonlocal_rsp'):
+            auto.add(f)
+        # an indirect jump the lifter could not resolve can land in the middle of its own function at run time; every
+        # function the 139s entered in the middle (0x27cd70, 0x3256f0, 0x6a1800, 0x6a1b60) has one. About 2 % of the code.
+        # Off by default (KR_RECOMP_INDIRECT=1 turns it on): on a Pixel 7 Pro it made 20-60x more calls between the
+        # module and FEX in battle (6.7 million in 10 s instead of 0.1-0.3), and the frame rate fell.
+        if j.get('jmp_indirect') and os.environ.get('KR_RECOMP_INDIRECT', '0') != '0':
+            auto.add(f)
+    for k in (0x27cd70, 0x3256f0, 0x6a1800, 0x6a1b60):
+        print(f'auto: {hex(k)} (a 139 so far): {"FEX" if k in auto | hit else "NOT caught"}', file=sys.stderr)
+    print(f'auto: {len(auto)} functions to FEX ({len(mids)} jumps into another function\'s body), '
+          f'{len(auto - hit)} new', file=sys.stderr)
+    hit |= auto
 print(' '.join(hex(h) for h in sorted(hit)))
 PY
 )
-echo "Fungsi yang diubah patch (tetap FEX): ${patch_funcs:-tidak ada}"
+echo "Fungsi tetap FEX: $(wc -w <<< "$patch_funcs") (patch, daftar manual dan kr-recomp-auto)"
 [[ $(wc -w <<< "$patch_funcs") -ge 2 ]] || { echo "STOP: fungsi patch 60 FPS tidak ditemukan di manifest" >&2; exit 1; }
 
 echo "== 3. Compile modul (NDK $(basename "$NDK"), ${JOBS:-8} job; lama)"

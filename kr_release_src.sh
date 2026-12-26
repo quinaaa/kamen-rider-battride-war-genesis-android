@@ -11,7 +11,7 @@
 # the memory scanner's data (kr_scan_data/) or Warriors Orochi 3's widescreen patch list (wo3u_wide.xml). The script stops if anything like that got in.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-version=${1:-0.1.1}
+version=${1:-0.1.3}
 repo=$here/kamen-rider-battride-war-genesis-android
 tree=$here/dmc_android
 b4s=$here/B4S-Android
@@ -23,7 +23,8 @@ fi
 files=(
     kr_android_apk.sh kr_android_run.sh kr_launcher.py kr_android_patch.py kr_make_recomp.sh kr_60fps.xml
     kr_make_manifest.py kr_release_src.sh kr_publish.sh
-    kr_cheats_tab.kt kr_cheats_pane.java kr_cheats_badge.java kr_english_patch.java kr_english_card.kt
+    kr_cheats_tab.kt kr_cheats_pane.java kr_cheats_badge.java kr_english_patch.java kr_english_card.kt kr_update_card.kt
+    kr_ngs2_port.c kr_ngs2_libatrac9.diff
     wo3u_game_check.java wo3u_game_check_ui.kt wo3u_wide_patch.py wo3u_cheats_patch.py
     dw8_android_patch.py dw8_launcher.py make_dw8_assets.py
     re4_android_patch.py tr_android_patch.py tde_android_patch.py sds_android_patch.py bsr_android_patch.py
@@ -96,6 +97,9 @@ version (LICENSE). It contains no game files: you play your own dump of the game
 - **shadPS4** (GPL-2.0-or-later), **FEX-Emu** (MIT), **Mesa** Turnip and PanVK drivers (MIT), SDL3 (zlib), FFmpeg (LGPL).
 - **Bebas Neue** font by Dharma Type, SIL Open Font License 1.1 (bsr_bebas_neue_OFL.txt).
 - **malisx2** by bmdhacks: a Vulkan driver for Arm Mali, offered in the launcher's driver downloads.
+- **Sound (Ngs2 mixer)**: kr_ngs2_port.c is the Ngs2 mixer of the Kamen Rider Battride War Genesis PC port by
+  robertoqimin (https://github.com/robertoqimin/battride-war-sousei-port, port/src/runtime_ngs2.c, GPL-2.0-or-later),
+  used whole; only its symbol lookup is changed. kr_ngs2_libatrac9.diff is its change to LibAtrac9 (MIT).
 - **English patch**: the launcher applies the fan English patch kit by vrieza that the player downloads
   (https://github.com/vrieza/kamen-rider-battride-war-genesis-english-patch). The kit and its translated text
   (CC BY-NC-SA 4.0) are not in this repository or the APK. The VCDIFF decoder in kr_english_patch.java is ported from
